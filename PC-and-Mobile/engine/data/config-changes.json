@@ -1,0 +1,7 @@
+{
+ "version": 1,
+ "description": "ECR's own values in the single m_config row (id 1), applied when MasterData is built. Column numbers follow the client's MasterConfig field order.",
+ "rows": [
+  {"what": "ChocoboExpeditionShortenCountMax: Chocoboosters usable per day (Dennis, 2026-11-21)", "column": 31, "was": 99, "now": 9999}
+ ]
+}

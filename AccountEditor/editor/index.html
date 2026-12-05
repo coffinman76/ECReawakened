@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FF7EC Account Editor</title>
+<style>
+:root{
+  --bg:#f4f5f7;--panel:#fff;--ink:#1d2330;--muted:#667085;--line:#e3e6eb;--accent:#2f6fde;--accent-ink:#fff;
+  --ok:#1f8a4c;--warn:#b26b00;--bad:#c23b3b;--chip:#eef2f8;--row:#fafbfc;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#13161c;--panel:#1b1f27;--ink:#e6e9ef;--muted:#98a1b2;--line:#2b313c;--accent:#5b8ff0;--accent-ink:#0b1020;
+  --ok:#4cc27e;--warn:#e0a03a;--bad:#f07171;--chip:#242a35;--row:#1f242d;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line)}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 16px;max-width:1200px;margin:0 auto}
+h1{font-size:16px;margin:0 8px 0 0;white-space:nowrap}
+select,input,button{font:inherit;color:inherit}
+select,input[type=text],input[type=number],input[type=search]{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+input[type=number]{width:96px}
+button{background:var(--chip);border:1px solid var(--line);border-radius:6px;padding:5px 11px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+button.danger{color:var(--bad)}
+button:disabled{opacity:.5;cursor:default}
+.pill{border-radius:999px;padding:2px 10px;font-size:12px;background:var(--chip);color:var(--muted);white-space:nowrap}
+.pill.on{color:var(--warn)}
+.spacer{flex:1}
+nav{display:flex;gap:2px;overflow-x:auto;padding:0 16px;max-width:1200px;margin:0 auto}
+nav button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:8px 12px;color:var(--muted);white-space:nowrap}
+nav button.on{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+main{max-width:1200px;margin:0 auto;padding:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+label.f{display:flex;flex-direction:column;gap:4px;color:var(--muted);font-size:12px}
+label.f input{color:var(--ink);font-size:14px;width:100%}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.tools input[type=search]{flex:1;min-width:180px}
+.tablewrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
+th{font-size:12px;color:var(--muted);font-weight:600}
+tbody tr:nth-child(even){background:var(--row)}
+td.name{white-space:normal;min-width:160px}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+tr.new td{background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.tag.new{background:var(--accent);color:var(--accent-ink)}
+.tag{display:inline-block;font-size:11px;padding:0 6px;border-radius:4px;background:var(--chip);color:var(--muted);margin-left:4px}
+.stats{display:flex;gap:6px;flex-wrap:wrap}
+.stat{display:flex;align-items:center;gap:4px;background:var(--chip);border-radius:6px;padding:2px 6px;font-size:12px}
+.stat input{width:64px;padding:2px 4px}
+.more{color:var(--muted);font-size:12px;padding:8px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 14px;border-radius:8px;display:none;max-width:90vw;z-index:20}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);width:min(720px,94vw);padding:0}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+.dhead{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.dhead h2{font-size:15px;margin:0;flex:1}
+.dbody{padding:12px 16px;max-height:65vh;overflow:auto}
+.pick{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 4px;border-bottom:1px solid var(--line)}
+.opts{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px}
+.pending{font-size:12px;color:var(--muted);max-height:120px;overflow:auto;margin:6px 0 0;padding-left:18px}
+.notice{border-left:3px solid var(--warn);padding:8px 12px;background:var(--chip);border-radius:6px;margin-bottom:12px}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>FF7EC Account Editor</h1>
+    <select id="acct" title="Account"></select>
+    <span id="srv" class="pill"></span>
+    <span id="game" class="pill"></span>
+    <span class="spacer"></span>
+    <span id="pend" class="muted small"></span>
+    <button id="discard">Discard</button>
+    <button id="save" class="primary">Save</button>
+  </div>
+  <nav id="tabs"></nav>
+</header>
+<main id="main"><div class="card">Loading…</div></main>
+<dialog id="dlg"><div class="dhead"><h2 id="dtitle"></h2><button id="dclose">Close</button></div><div class="dbody" id="dbody"></div></dialog>
+<div id="toast"></div>
+<script>
+"use strict";
+let CAT=null, A=null, S={}, TAB="account", TOKEN="", NEW=new Set();
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt=n=>Number(n).toLocaleString();
+const charName=id=>CAT.characters[id]||("#"+id);
+const STARS=q=>"★".repeat(q);
+const RAR={1:"R",2:"SR",3:"SSR",101:"Legendary"};
+const RANKS=()=>Object.entries(CAT.ranks).filter(([k])=>k>0);
+function toast(msg,ms=2600){const t=$("#toast");t.textContent=msg;t.style.display="block";clearTimeout(t._h);t._h=setTimeout(()=>t.style.display="none",ms);}
+
+async function api(path,body){
+  const opt=body?{method:"POST",headers:{"Content-Type":"application/json","X-Editor":TOKEN},body:JSON.stringify(Object.assign({uid:A&&A.uid},body))}:{};
+  const r=await fetch(path,opt); const j=await r.json();
+  if(!j.ok&&j.error) throw new Error(j.error);
+  return j;
+}
+async function edit(e){
+  const had=new Set(A.materia.map(m=>m.uid));
+  try{const j=await api("/api/op",{edit:e});A=j.account;
+    const fresh=A.materia.filter(m=>!had.has(m.uid));
+    fresh.forEach(m=>NEW.add(m.uid));   // added since the last save: listed first and marked
+    render();}
+  catch(err){toast(err.message,5000);}
+}
+
+const TABS=[["account","Account"],["items","Items"],["weapons","Weapons"],["materia","Materia"],["costumes","Outfits"],["memoria","Memoria"],["chocobos","Chocobos"],["characters","Characters"],["summons","Summons"],["wallpapers","Wallpapers"],["import","Import"]];
+function renderTabs(){
+  $("#tabs").innerHTML=TABS.filter(([k])=>A||k==="import").map(([k,l])=>`<button data-tab="${k}" class="${k===TAB?"on":""}">${l}</button>`).join("");
+}
+$("#tabs").onclick=e=>{const b=e.target.closest("button");if(b){TAB=b.dataset.tab;render();}};
+
+function header(st){
+  S.accounts=st.accounts;
+  $("#acct").innerHTML=st.accounts.length?st.accounts.map(a=>`<option value="${a.id}" ${A&&a.id===A.uid?"selected":""}>${esc(a.name)}${a.active?" (active)":""}</option>`).join(""):"<option>No accounts yet</option>";
+  $("#acct").disabled=!st.accounts.length;
+  $("#srv").textContent=st.server?"Server running":"Server stopped"; $("#srv").className="pill"+(st.server?" on":"");
+  $("#game").textContent=st.game?"Game open":"Game closed"; $("#game").className="pill"+(st.game?" on":"");
+  $("#game").style.display=st.game?"":"none";
+  S.server=st.server;S.game=st.game;
+}
+function renderPending(){
+  const n=A?A.pending.length:0;
+  $("#pend").textContent=n?`${n} unsaved change${n>1?"s":""}`:"No unsaved changes";
+  $("#save").disabled=!n; $("#discard").disabled=!n;
+  $("#save").textContent=S.server&&n?"Stop server and save":"Save";
+}
+function render(){if(!A)TAB="import";renderTabs();renderPending();$("#main").innerHTML=(VIEWS[TAB]||VIEWS.account)();bind();}
+
+// ---------- views
+const LIMIT=200;
+function search(key,ph){return `<input type="search" data-search="${key}" placeholder="${ph}" value="${esc(S[key]||"")}">`;}
+const match=(key,...xs)=>{const q=(S[key]||"").toLowerCase().trim();return !q||xs.some(x=>String(x).toLowerCase().includes(q));};
+const lim=()=>S["all_"+TAB]?Infinity:LIMIT;   // "Show all" lifts the cap for the current tab
+function more(n){return n>lim()?`<div class="more">Showing ${LIMIT} of ${fmt(n)}. Search to narrow it down, or <button data-showall>Show all</button></div>`:"";}
+
+const VIEWS={
+account(){
+  const notice=S.server?`<div class="notice">The server is running. You can edit now; Save will stop it first, since it keeps the account in memory. Start it again from the launcher afterwards.</div>`:"";
+  return notice+`<div class="card"><div class="grid">
+    <label class="f">Name<input type="text" maxlength="20" data-acc="name" value="${esc(A.name)}"></label>
+    <label class="f">Profile message<input type="text" maxlength="100" data-acc="comment" value="${esc(A.comment)}"></label>
+    <label class="f">Player rank (1–${CAT.max_user_rank})<input type="number" min="1" max="${CAT.max_user_rank}" data-acc="rank" value="${A.rank}"></label>
+    <label class="f">Stamina<input type="number" min="0" data-acc="stamina" value="${A.stamina}"></label>
+    <label class="f">Blue Crystals (free)<input type="number" min="0" data-acc="blue" value="${A.stones.blue}"></label>
+    <label class="f">Red Crystals (paid)<input type="number" min="0" data-acc="red" value="${A.stones.red}"></label>
+    <label class="f">Gil<input type="number" min="0" data-acc="gil" value="${A.gil}"></label>
+  </div></div>
+  <div class="card"><b>Collection</b><div class="grid small" style="margin-top:8px">
+    <div>Weapons: ${A.weapons.length} / ${CAT.weapons.length}</div><div>Materia: ${fmt(A.materia.length)}</div>
+    <div>Outfits: ${A.costumes.length} / ${CAT.costumes.length}</div><div>Memoria: ${A.memoria.length} / ${CAT.memoria.length}</div>
+    <div>Chocobos: ${A.chocobos.length}</div><div>Characters: ${A.characters.length} / ${Object.keys(CAT.characters).length}</div>
+    <div>Summons: ${A.summons.filter(s=>s.owned).length} / ${CAT.summons.length}</div><div>Wallpapers: ${A.wallpapers.length} / ${CAT.wallpapers.length}</div>
+  </div>${A.pending.length?`<p class="small" style="margin:12px 0 0"><b>Unsaved changes</b></p><ul class="pending">${A.pending.map(p=>`<li>${esc(p)}</li>`).join("")}</ul>`:""}</div>`;
+},
+items(){
+  const rows=A.items.filter(i=>match("qi",i.name,i.id)).sort((a,b)=>a.name.localeCompare(b.name));
+  return `<div class="card"><div class="tools">${search("qi","Search your items")}<button data-pick="items" class="primary">+ Add item</button></div>
+  <div class="tablewrap"><table><thead><tr><th>Item</th><th>Count</th><th>Max</th></tr></thead><tbody>
+  ${rows.slice(0,lim()).map(i=>`<tr><td class="name">${esc(i.name)} <span class="tag">${i.id}</span></td>
+    <td><input type="number" min="0" max="${i.cap}" data-item="${i.id}" value="${i.count}"></td><td class="muted small">${i.cap>=4e18?"–":fmt(i.cap)}</td></tr>`).join("")}
+  </tbody></table></div>${more(rows.length)}</div>`;
+},
+weapons(){
+  const chars=[...new Set(A.weapons.map(w=>w.char))].sort((a,b)=>a-b);
+  const rows=A.weapons.filter(w=>(!S.wc||String(w.char)===S.wc)&&match("qw",w.name,charName(w.char),w.id)).sort((a,b)=>a.char-b.char||a.name.localeCompare(b.name));
+  return `<div class="card"><div class="tools">${search("qw","Search your weapons")}
+    <select data-filter="wc"><option value="">All characters</option>${chars.map(c=>`<option value="${c}" ${S.wc==c?"selected":""}>${esc(charName(c))}</option>`).join("")}</select>
+    <button data-pick="weapons" class="primary">+ Add weapon</button><button data-bulk="weapons_all">Add all missing (maxed)</button></div>
+  <p class="small muted" style="margin:0 0 8px">Overboost 0–10, then Overboost+ 1–20 (shown here as 11–30). Uncap sets the level cap.</p>
+  <div class="tablewrap"><table><thead><tr><th>Weapon</th><th>Character</th><th>Rarity</th><th>Uncap</th><th>Level</th><th>Overboost</th><th></th></tr></thead><tbody>
+  ${rows.slice(0,lim()).map(w=>`<tr data-w="${w.id}"><td class="name">${esc(w.name)}${w.equipped?'<span class="tag">equipped</span>':""}</td><td>${esc(charName(w.char))}</td>
+    <td>${w.legendary?"Legendary":`<select data-wf="rarity">${[1,2,3].map(r=>`<option value="${r}" ${w.rarity==r?"selected":""}>${RAR[r]}</option>`).join("")}</select>`}</td>
+    <td><input type="number" min="0" max="${w.max_release}" data-wf="release" value="${w.release}" style="width:64px"> <span class="muted small">/ ${w.max_release}</span></td>
+    <td><input type="number" min="1" max="${w.level_cap}" data-wf="level" value="${w.level}" style="width:70px"> <span class="muted small">/ ${w.level_cap}</span></td>
+    <td>${w.legendary?'<span class="muted">–</span>':`<input type="number" min="0" max="30" data-wf="ob" value="${w.ob}" style="width:64px">`}</td>
+    <td><button data-wmax>Max</button> <button class="danger" data-wdel ${w.equipped?"disabled title='Equipped in a party'":""}>Remove</button></td></tr>`).join("")}
+  </tbody></table></div>${more(rows.length)}</div>`;
+},
+materia(){
+  [...NEW].forEach(u=>{if(!A.materia.some(m=>m.uid===u))NEW.delete(u);});
+  if(!NEW.size)S.mnew=false;
+  const rows=A.materia.filter(m=>(!S.mnew||NEW.has(m.uid))&&match("qm",m.name,m.shape,...m.params.map(p=>p.label)))
+    .sort((a,b)=>NEW.has(b.uid)-NEW.has(a.uid)||(NEW.has(a.uid)?b.uid.length-a.uid.length||b.uid.localeCompare(a.uid):0)||a.name.localeCompare(b.name)||b.quality-a.quality);   // newest adds first
+  const v=p=>p.pct?(p.value/10).toFixed(1):p.value;
+  return `<div class="card"><div class="tools">${search("qm","Search name or stat (e.g. PATK %)")}${NEW.size?`<label class="small"><input type="checkbox" data-mnew ${S.mnew?"checked":""}> Only the ${NEW.size} added since saving</label>`:""}<button data-pick="materia" class="primary">+ Add materia</button></div>
+  <p class="small muted" style="margin:0 0 8px">Percent stats are stored in tenths: 5.6% is saved as 56.</p>
+  <div class="tablewrap"><table><thead><tr><th>Materia</th><th>Stars</th><th>Stats</th><th></th></tr></thead><tbody>
+  ${rows.slice(0,lim()).map(m=>`<tr data-m="${m.uid}" class="${NEW.has(m.uid)?"new":""}"><td class="name">${NEW.has(m.uid)?'<span class="tag new">new</span> ':""}${esc(m.name)}${m.shape?` <span class="tag">${m.shape}</span>`:""}${m.equipped?'<span class="tag">equipped</span>':""}${m.lock?'<span class="tag">locked</span>':""}</td>
+    <td><select data-mf="quality">${[1,2,3,4,5].map(q=>`<option value="${q}" ${m.quality==q?"selected":""}>${q}★</option>`).join("")}</select></td>
+    <td><div class="stats">${m.params.map(p=>`<span class="stat" title="${p.pct?"shown as %":""}">${esc(p.label)} <input type="number" min="0" data-slot="${p.slot}" value="${p.value}"><span class="muted">${p.pct?"("+v(p)+"%)":""}</span></span>`).join("")}</div></td>
+    <td><button data-mmax title="Raise each stat to the top roll for its stars">Best rolls</button> <button class="danger" data-mdel ${m.equipped?"disabled title='Equipped in a party'":""}>Remove</button></td></tr>`).join("")}
+  </tbody></table></div>${more(rows.length)}</div>`;
+},
+costumes(){return ownList("costumes","Outfits",CAT.costumes,new Set(A.costumes),"costume","qc");},
+memoria(){return ownList("memoria","Memoria",CAT.memoria,new Set(A.memoria),"memoria","qy");},
+chocobos(){
+  const rows=A.chocobos.filter(c=>match("qh",c.name,c.kind,CAT.ranks[c.rank],c.stars+"★"));
+  const rk=(sel,lim)=>RANKS().filter(([k])=>!lim||+k<=lim).map(([k,n])=>`<option value="${k}" ${+k===sel?"selected":""}>${n}</option>`).join("");
+  return `<div class="card"><div class="tools">${search("qh","Search your chocobos")}<button data-pick="chocobos" class="primary">+ Add chocobo</button></div>
+  <div class="tablewrap"><table><thead><tr><th>Chocobo</th><th>Stars</th><th>Rank</th><th>Rank cap</th><th></th></tr></thead><tbody>
+  ${rows.slice(0,lim()).map(c=>`<tr data-c="${c.uid}"><td class="name"><input type="text" maxlength="12" data-cf="name" value="${esc(c.name)}" placeholder="${esc(c.kind)}" style="width:150px">${c.expedition?'<span class="tag">on expedition</span>':""}</td>
+    <td>${c.stars}★ ${c.sex==="F"?"♀":"♂"}</td><td><select data-cf="rank">${rk(c.rank,c.limit)}</select></td><td><select data-cf="limit">${rk(c.limit)}</select></td>
+    <td><button class="danger" data-cdel ${c.expedition?"disabled title='On an expedition'":""}>Remove</button></td></tr>`).join("")}
+  </tbody></table></div>${more(rows.length)}</div>`;
+},
+characters(){
+  const owned=new Set(A.characters.map(c=>c.id));
+  const missing=Object.entries(CAT.characters).filter(([id])=>!owned.has(+id));
+  const lbLeft=A.characters.some(c=>c.lb<c.lb_total), nodeLeft=A.characters.some(c=>c.nodes<c.nodes_total);
+  const of=(a,b)=>`${a} / ${b}`+(b&&a>=b?' <span class="tag">all</span>':"");
+  return `<div class="card"><div class="tools"><button data-unlock='${JSON.stringify({op:"limit_breaks"})}' ${lbLeft?"":"disabled"}>Unlock all limit breaks</button>
+    <button data-unlock='${JSON.stringify({op:"nodes",kind:"character"})}' ${nodeLeft?"":"disabled"}>Complete all node trees</button></div>
+  <p class="small muted" style="margin:0 0 8px">For the characters you have. Completing a node tree opens every node for free, including the nodes that level up limit breaks and the role tree.</p>
+  <div class="tablewrap"><table><thead><tr><th>Character</th><th>Level</th><th>Limit breaks</th><th>Node tree</th><th></th></tr></thead><tbody>
+  ${A.characters.sort((a,b)=>a.id-b.id).map(c=>`<tr><td class="name">${esc(c.name)}</td><td><input type="number" min="1" max="${c.max}" data-char="${c.id}" value="${c.level}" style="width:70px"> <span class="muted small">/ ${c.max}</span></td>
+    <td>${of(c.lb,c.lb_total)}</td><td>${of(c.nodes,c.nodes_total)}</td>
+    <td><button data-charmax="${c.id}" data-max="${c.max}">Max level</button>
+      <button data-unlock='${JSON.stringify({op:"limit_breaks",ids:[c.id]})}' ${c.lb<c.lb_total?"":"disabled"}>Limit breaks</button>
+      <button data-unlock='${JSON.stringify({op:"nodes",kind:"character",ids:[c.id]})}' ${c.nodes<c.nodes_total?"":"disabled"}>Node tree</button></td></tr>`).join("")}
+  </tbody></table></div>${missing.length?`<p class="small muted">Not yet joined: ${missing.map(([id,n])=>`<button data-charadd="${id}">${esc(n)}</button>`).join(" ")}</p><p class="small muted">Adding a character also gives their starting weapon and outfit, the same way the story does.</p>`:""}</div>`;
+},
+summons(){
+  const missing=A.summons.some(s=>!s.owned||s.skills<s.skills_total), nodeLeft=A.summons.some(s=>s.owned&&s.nodes<s.nodes_total);
+  const of=(a,b)=>`${a} / ${b}`+(b&&a>=b?' <span class="tag">all</span>':"");
+  return `<div class="card"><div class="tools"><button data-unlock='${JSON.stringify({op:"summon"})}' ${missing?"":"disabled"}>Unlock all summons</button>
+    <button data-unlock='${JSON.stringify({op:"nodes",kind:"summon"})}' ${nodeLeft?"":"disabled"}>Complete all summon node trees</button></div>
+  <p class="small muted" style="margin:0 0 8px">Unlocking a summon also gives its summon skills. Node trees can only be completed for summons you have.</p>
+  <div class="tablewrap"><table><thead><tr><th>Summon</th><th>Skills</th><th>Node tree</th><th></th></tr></thead><tbody>
+  ${A.summons.map(s=>`<tr><td class="name">${esc(s.name)}${s.owned?"":' <span class="tag">locked</span>'}</td><td>${of(s.skills,s.skills_total)}</td><td>${s.owned?of(s.nodes,s.nodes_total):'<span class="muted">–</span>'}</td>
+    <td><button data-unlock='${JSON.stringify({op:"summon",ids:[s.id]})}' ${!s.owned||s.skills<s.skills_total?"":"disabled"}>Unlock</button>
+      <button data-unlock='${JSON.stringify({op:"nodes",kind:"summon",ids:[s.id]})}' ${s.owned&&s.nodes<s.nodes_total?"":"disabled"}>Node tree</button></td></tr>`).join("")}
+  </tbody></table></div></div>`;
+},
+wallpapers(){return ownList("wallpapers","Wallpapers",CAT.wallpapers,new Set(A.wallpapers),"wallpaper","qp");},
+import(){
+  const p=S.nc&&S.nc.preview, acc=S.accounts||[], target=S.nct||(A&&A.uid)||(acc[0]||{}).id;
+  const accName=id=>(acc.find(a=>a.id===id)||{}).name||id;
+  const stats=p?`<div class="grid small" style="margin-top:10px">
+      <div><b>${esc(p.name||"(no name)")}</b> <span class="muted">${p.player_id}</span></div><div>Weapons: ${fmt(p.weapons)}</div>
+      <div>Materia: ${fmt(p.materia)}</div><div>Characters: ${fmt(p.characters)}</div><div>Outfits: ${fmt(p.costumes)}</div>
+      <div>Items: ${fmt(p.items)}</div><div>Chocobos: ${fmt(p.chocobos)}</div><div>Blue / Red Crystals: ${fmt(p.blue)} / ${fmt(p.red)}</div>
+    </div><p class="small muted" style="margin:8px 0 0">${fmt(p.rows)} records in ${p.tables} tables.${p.skipped_rows?` ${fmt(p.skipped_rows)} records are left out: guild data, crafts still in progress and Never Crisis's own bookkeeping.`:""}</p>`:"";
+  const busy=S.ncbusy?"disabled":"";
+  return `<div class="card"><b>Import a Never Crisis save</b>
+    <p class="small muted" style="margin:6px 0 10px">Never Crisis keeps its save in <code>data\\account.json</code> in its folder. Pick that file. Nothing changes until you choose one of the options below, and the server is stopped first if it's running.</p>
+    <input type="file" id="ncfile" accept=".json,application/json" ${busy}>${S.nc?` <span class="small muted">Read ${esc(S.nc.file)}</span>`:""}${stats}</div>
+  ${p?`<div class="card"><b>New account</b>
+    <p class="small muted" style="margin:6px 0 10px">Makes a separate account from the save${p.exists?". An account with this player id already exists, so the new one gets a new id":""}. Pick it in the launcher to play it.</p>
+    <button class="primary" data-nc="new" ${busy}>Import as a new account</button></div>
+  ${acc.length?`<div class="card"><b>Existing account</b>
+    <p class="small muted" style="margin:6px 0 10px">Either way the account is backed up first (in its <code>editor-backups</code> folder).</p>
+    <div class="tools"><label class="small">Account <select id="nctarget">${acc.map(a=>`<option value="${a.id}" ${a.id===target?"selected":""}>${esc(a.name)}${a.active?" (active)":""}</option>`).join("")}</select></label></div>
+    <div class="tools"><button data-nc="merge" ${busy}>Add what's missing</button><span class="small muted">Adds the weapons, materia, outfits, story progress and other records the account doesn't have yet. Nothing it already has is changed.</span></div>
+    <div class="tools"><button class="danger" data-nc="overwrite" ${busy}>Overwrite with this save</button><span class="small muted">Replaces all of ${esc(accName(target))}'s game data with the Never Crisis save. The account keeps its id and inbox.</span></div></div>`:""}`:""}`;
+},
+};
+function ownList(kind,label,all,owned,op,key){
+  const rows=all.filter(x=>match(key,x.name,x.char?charName(x.char):"",x.id)).sort((a,b)=>(a.char||0)-(b.char||0)||a.name.localeCompare(b.name));
+  const miss=all.filter(x=>!owned.has(x.id)).map(x=>x.id);
+  return `<div class="card"><div class="tools">${search(key,"Search "+label.toLowerCase())}
+    <select data-filter="own_${kind}"><option value="">All</option><option value="have" ${S["own_"+kind]==="have"?"selected":""}>Owned</option><option value="miss" ${S["own_"+kind]==="miss"?"selected":""}>Missing</option></select>
+    <button data-addall='${JSON.stringify({op,ids:miss})}' ${miss.length?"":"disabled"}>Add all ${miss.length} missing</button></div>
+  <div class="tablewrap"><table><thead><tr><th>${label}</th>${kind==="costumes"?"<th>Character</th>":""}<th></th></tr></thead><tbody>
+  ${rows.filter(x=>!S["own_"+kind]||(S["own_"+kind]==="have")===owned.has(x.id)).slice(0,lim()).map(x=>`<tr><td class="name">${esc(x.name)}</td>${kind==="costumes"?`<td>${esc(charName(x.char))}</td>`:""}
+    <td>${owned.has(x.id)?'<span class="muted small">Owned</span>':`<button data-addone='${JSON.stringify({op,id:x.id})}'>Add</button>`}</td></tr>`).join("")}
+  </tbody></table></div>${more(rows.length)}</div>`;
+}
+
+// ---------- pickers
+function picker(kind){
+  const d=$("#dlg"),body=$("#dbody");let q="";
+  const titles={items:"Add an item",weapons:"Add a weapon",materia:"Add materia",chocobos:"Add a chocobo"};
+  $("#dtitle").textContent=titles[kind];
+  const opts={
+    items:`<label class="small">How many <input type="number" id="pcount" min="1" value="100"></label>`,
+    weapons:`<label class="small"><input type="checkbox" id="pmax" checked> Maxed (SSR, Lv 140, Overboost+ 20)</label>`,
+    materia:`<label class="small">Stars <select id="pq">${[5,4,3,2,1].map(q=>`<option>${q}</option>`).join("")}</select></label>
+      <label class="small">Stat slots <select id="popen">${[4,3,2,1].map(n=>`<option>${n}</option>`).join("")}</select></label>
+      <label class="small">Copies <input type="number" id="pcount" min="1" max="50" value="1" style="width:60px"></label>
+      <label class="small"><input type="checkbox" id="pbest" checked> Best rolls</label>`,
+    chocobos:`<label class="small">Stars <select id="pstars"><option value="">Any</option>${[4,3,2,1].map(s=>`<option ${s===4?"selected":""}>${s}</option>`).join("")}</select></label>
+      <label class="small">Rank cap <select id="plimit"><option value="">Any</option>${[...new Set(CAT.chocobos.map(c=>c.limit_n))].sort((a,b)=>b-a).map((k,i)=>`<option value="${k}" ${i===0?"selected":""}>${CAT.ranks[k]}</option>`).join("")}</select></label>
+      <label class="small">Sex <select id="psex"><option value="">Any</option><option value="F">♀</option><option value="M">♂</option></select></label>
+      <label class="small"><input type="checkbox" id="pmax"> Start at rank cap</label>
+      <label class="small">Copies <input type="number" id="pcount" min="1" max="20" value="1" style="width:60px"></label>`,
+  }[kind];
+  body.innerHTML=`<div class="opts"><input type="search" id="pq_s" placeholder="Search by name" style="flex:1;min-width:200px">${opts}</div><div id="plist"></div>`;
+  const list=()=>{
+    q=($("#pq_s").value||"").toLowerCase();
+    let src=[];
+    if(kind==="items"){const own=new Set(A.items.map(i=>i.id));src=CAT.items.filter(i=>!q||i.name.toLowerCase().includes(q)||String(i.id)===q).map(i=>({id:i.id,label:i.name,sub:own.has(i.id)?"owned":"#"+i.id}));}
+    if(kind==="weapons"){const own=new Set(A.weapons.map(w=>w.id));src=CAT.weapons.filter(w=>!own.has(w.id)&&(!q||w.name.toLowerCase().includes(q)||charName(w.char).toLowerCase().includes(q))).map(w=>({id:w.id,label:w.name,sub:charName(w.char)+(w.legendary?" · Legendary":"")}));}
+    if(kind==="materia"){src=[];CAT.materia.filter(m=>!q||m.name.toLowerCase().includes(q)).forEach(m=>m.shapes.forEach(s=>src.push({id:m.id,shape:s,label:m.name,sub:["","Circle","Triangle","Cross"][s]||""})));}
+    if(kind==="chocobos"){const st=$("#pstars").value,lim=$("#plimit").value,sx=$("#psex").value;
+      src=CAT.chocobos.filter(c=>(!st||c.stars==st)&&(!lim||c.limit_n==lim)&&(!sx||c.sex===sx)&&(!q||(c.name||"chocobo").toLowerCase().includes(q)))
+        .sort((a,b)=>b.limit_n-a.limit_n||b.stars-a.stars||(b.name?1:0)-(a.name?1:0))
+        .map(c=>({id:c.id,label:(c.name||"Chocobo")+` ${c.stars}★ ${c.sex==="F"?"♀":"♂"}`,sub:`Rank ${c.rank} → cap ${c.limit} · type ${c.group} · #${c.id}`}));}
+    $("#plist").innerHTML=src.slice(0,150).map((x,i)=>`<div class="pick"><span>${esc(x.label)} <span class="muted small">${esc(x.sub)}</span></span><button data-i="${i}">Add</button></div>`).join("")+(src.length>150?`<div class="more">${fmt(src.length)} matches; showing 150.</div>`:"")+(src.length?"":`<div class="more">Nothing matches.</div>`);
+    $("#plist").onclick=async e=>{const b=e.target.closest("button[data-i]");if(!b)return;const x=src[+b.dataset.i];b.disabled=true;
+      if(kind==="items")await edit({op:"item",id:x.id,count:+($("#pcount").value||1)+((A.items.find(i=>i.id===x.id)||{}).count||0)});
+      if(kind==="weapons")await edit({op:"weapon",id:x.id,max:$("#pmax").checked});
+      if(kind==="materia"){await edit({op:"materia_add",id:x.id,shape:x.shape,quality:+$("#pq").value,open:+$("#popen").value,count:+$("#pcount").value||1,best:$("#pbest").checked});}
+      if(kind==="chocobos")await edit({op:"chocobo_add",id:x.id,count:+$("#pcount").value||1,max:$("#pmax").checked});
+      toast("Added "+x.label+(kind==="materia"?". It's at the top of the Materia list, marked new.":". Remember to Save.")); if(kind==="weapons")list(); b.disabled=false;};
+  };
+  body.oninput=e=>{if(e.target.id==="pq_s"||e.target.tagName==="SELECT")list();};
+  body.onchange=e=>{if(e.target.tagName==="SELECT")list();};
+  list(); d.showModal(); $("#pq_s").focus();
+}
+$("#dclose").onclick=()=>$("#dlg").close();
+
+// ---------- events
+function bind(){
+  const m=$("#main");
+  m.querySelectorAll("[data-search]").forEach(i=>i.oninput=()=>{S[i.dataset.search]=i.value;const p=i.selectionStart;render();const n=$(`[data-search="${i.dataset.search}"]`);n.focus();n.setSelectionRange(p,p);});
+  m.querySelectorAll("[data-filter]").forEach(s=>s.onchange=()=>{S[s.dataset.filter]=s.value;render();});
+  m.querySelectorAll("[data-acc]").forEach(i=>i.onchange=()=>edit({op:"account",[i.dataset.acc]:i.type==="number"?+i.value:i.value}));
+  m.querySelectorAll("[data-item]").forEach(i=>i.onchange=()=>edit({op:"item",id:+i.dataset.item,count:+i.value}));
+  m.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>picker(b.dataset.pick));
+  m.querySelectorAll("[data-bulk]").forEach(b=>b.onclick=()=>{if(confirm("Add every weapon you don't have yet, maxed, for the characters you own?"))edit({op:b.dataset.bulk,max:true});});
+  m.querySelectorAll("tr[data-w]").forEach(tr=>{const id=+tr.dataset.w;
+    tr.querySelectorAll("[data-wf]").forEach(i=>i.onchange=()=>edit({op:"weapon",id,[i.dataset.wf]:+i.value}));
+    tr.querySelector("[data-wmax]").onclick=()=>edit({op:"weapon",id,max:true});
+    tr.querySelector("[data-wdel]").onclick=()=>{if(confirm("Remove this weapon from the account?"))edit({op:"weapon_delete",id});};});
+  m.querySelectorAll("[data-showall]").forEach(b=>b.onclick=()=>{S["all_"+TAB]=true;render();});
+  m.querySelectorAll("[data-mnew]").forEach(c=>c.onchange=()=>{S.mnew=c.checked;render();});
+  m.querySelectorAll("tr[data-m]").forEach(tr=>{const uid=tr.dataset.m;
+    tr.querySelector("[data-mf]").onchange=e=>edit({op:"materia",uid,quality:+e.target.value});
+    tr.querySelectorAll("[data-slot]").forEach(i=>i.onchange=()=>edit({op:"materia",uid,params:[{slot:+i.dataset.slot,value:+i.value}]}));
+    tr.querySelector("[data-mmax]").onclick=()=>edit({op:"materia",uid,max_values:true});
+    tr.querySelector("[data-mdel]").onclick=()=>{if(confirm("Remove this materia?"))edit({op:"materia_delete",uid});};});
+  m.querySelectorAll("tr[data-c]").forEach(tr=>{const uid=tr.dataset.c;
+    tr.querySelectorAll("[data-cf]").forEach(i=>i.onchange=()=>edit({op:"chocobo",uid,[i.dataset.cf]:i.type==="text"?i.value:+i.value}));
+    tr.querySelector("[data-cdel]").onclick=()=>{if(confirm("Remove this chocobo?"))edit({op:"chocobo_delete",uid});};});
+  m.querySelectorAll("[data-addone]").forEach(b=>b.onclick=()=>edit(JSON.parse(b.dataset.addone)));
+  m.querySelectorAll("[data-addall]").forEach(b=>b.onclick=()=>edit(JSON.parse(b.dataset.addall)));
+  m.querySelectorAll("[data-unlock]").forEach(b=>b.onclick=()=>edit(JSON.parse(b.dataset.unlock)));
+  m.querySelectorAll("[data-char]").forEach(i=>i.onchange=()=>edit({op:"character",id:+i.dataset.char,level:+i.value}));
+  m.querySelectorAll("[data-charmax]").forEach(b=>b.onclick=()=>edit({op:"character",id:+b.dataset.charmax,level:+b.dataset.max}));
+  m.querySelectorAll("[data-charadd]").forEach(b=>b.onclick=()=>{if(confirm("Add "+b.textContent+" to your party roster?"))edit({op:"character",id:+b.dataset.charadd});});
+  const f=$("#ncfile"); if(f)f.onchange=async()=>{
+    const file=f.files[0]; if(!file)return;
+    S.ncbusy=true;
+    try{const data=await file.text();const j=await api("/api/nc/preview",{data});S.nc={data,preview:j.preview,file:file.name};}
+    catch(err){S.nc=null;toast(err.message,7000);}
+    S.ncbusy=false;render();};
+  const tg=$("#nctarget"); if(tg)tg.onchange=()=>{S.nct=tg.value;render();};
+  m.querySelectorAll("[data-nc]").forEach(b=>b.onclick=()=>ncImport(b.dataset.nc));
+}
+async function ncImport(mode){
+  const acc=S.accounts||[], target=mode==="new"?null:($("#nctarget")||{}).value, name=(acc.find(a=>a.id===target)||{}).name||target;
+  if(S.game){toast("Close the game first, then import.",5000);return;}
+  if(mode==="overwrite"&&!confirm(`Replace ALL game data in ${name} with the Never Crisis save?\n\nIts weapons, materia, story progress, items and crystals are replaced. A backup is made first.`))return;
+  if(mode==="merge"&&!confirm(`Add the records ${name} doesn't have yet from the Never Crisis save? A backup is made first.`))return;
+  if(A&&A.pending.length&&(mode==="new"||target===A.uid)&&!confirm("You have unsaved changes on the account that's open. Importing discards them. Continue?"))return;
+  if(S.server&&!confirm("The server is running. Stop it and import? Start it again from the launcher afterwards."))return;
+  S.ncbusy=true;render();
+  try{const j=await api("/api/nc/import",{data:S.nc.data,mode,target});
+    const what=mode==="new"?`Imported as a new account (${j.id}${j.kept_id?"":", a new id"}).`:mode==="merge"?`Added ${fmt(j.added)} record${j.added==1?"":"s"} across ${j.tables} table${j.tables==1?"":"s"}.`:"Overwrote the account with the Never Crisis save.";
+    toast(what+(j.backup?` Backup: ${j.backup}.`:"")+(j.stopped_server?" The server was stopped; start it again from the launcher.":""),9000);
+    S.ncbusy=false;S.nc=null;S.nct=j.id;TAB="account";await load(j.id);}
+  catch(err){S.ncbusy=false;toast(err.message,7000);render();}
+}
+$("#acct").onchange=async e=>{
+  if(A.pending.length&&!confirm("Switching accounts discards your unsaved changes. Continue?")){e.target.value=A.uid;return;}
+  await load(e.target.value);
+};
+$("#save").onclick=async()=>{
+  if(S.game){toast("Close the game first, then save.",5000);return;}
+  if(S.server&&!confirm("The server is running. Stop it and save? Start it again from the launcher afterwards."))return;
+  $("#save").disabled=true;$("#save").textContent="Saving…";
+  try{const j=await api("/api/save",{});A=j.account;S.server=j.server;NEW.clear();
+    toast(`Saved ${j.saved} change${j.saved==1?"":"s"}. Backup: ${j.backup}.`+(j.stopped_server?" The server was stopped; start it again from the launcher.":""),8000);render();refresh();}
+  catch(err){toast(err.message,7000);renderPending();}
+};
+$("#discard").onclick=async()=>{if(!confirm("Throw away all unsaved changes?"))return;const j=await api("/api/discard",{});A=j.account;NEW.clear();render();};
+async function load(id){const st=await api("/api/state"+(id?"?id="+id:""));A=st.account;NEW.clear();header(st);render();}
+async function refresh(){try{const st=await api("/api/state"+(A?"?id="+A.uid:""));if(!A&&st.account){A=st.account;header(st);render();return;}header(st);renderPending();}catch(e){}}
+window.addEventListener("beforeunload",e=>{if(A&&A.pending.length){e.preventDefault();e.returnValue="";}});
+(async()=>{try{CAT=await api("/api/catalog");TOKEN=CAT.token;await load();setInterval(refresh,5000);}catch(e){$("#main").innerHTML=`<div class="card">Could not start: ${esc(e.message)}</div>`;}})();
+</script>
+</body>
+</html>

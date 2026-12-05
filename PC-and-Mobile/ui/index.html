@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'">
+  <title>Ever Crisis: Reawakened</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+<main>
+  <header><h1>Ever Crisis: Reawakened</h1><span id="region" class="region"></span></header>
+  <div id="update" class="update" role="status" hidden><span id="update-text"></span><span class="update-buttons"><button id="update-open" type="button">Release page</button><button id="update-dismiss" type="button">Dismiss</button></span></div>
+  <fieldset><legend>1. Your account</legend>
+    <div class="account-grid">
+      <select id="accounts" size="4" aria-label="Accounts"></select>
+      <div class="stack"><button data-action="import_account">Import JSON…</button><button id="export" data-action="export_account">Export JSON…</button><button data-action="new">New account</button><button id="use" data-action="use">Switch account</button><button id="remove" data-action="remove">Remove account…</button></div>
+    </div>
+    <p class="hint">The account marked ▶ is the one you play.</p>
+  </fieldset>
+  <fieldset><legend>2. Reawakened connection</legend>
+    <div class="server-row"><button id="start" data-action="start">Start</button><button id="stop" data-action="stop" disabled>Stop</button><span id="server-state" role="status">Stopped</span></div>
+    <div class="label-row"><label for="season">Season pass</label><select id="season"><option value="0">None (all ended)</option></select></div>
+    <div class="label-row"><label for="guild-battle">Guild battle</label><select id="guild-battle"><option value="0">None (all ended)</option></select></div>
+    <div class="label-row"><label for="farm-visitor">Chocobo farm visitor</label><select id="farm-visitor"><option value="0">Default (Mog)</option></select></div>
+    <div class="label-row"><span class="label-help"><label for="rebalancing">Rebalancing</label><button id="rebalancing-help" class="help" type="button" aria-label="What does ECR Rebalancing change?">i</button></span><div class="split rebalancing-row"><label class="check"><input type="checkbox" id="rebalancing"> ECR Rebalancing</label><button id="rebalancing-options" type="button">Groups &amp; options…</button></div></div>
+    <div class="label-row"><label for="ip">LAN IP</label><div class="split"><select id="ip" aria-label="Server LAN IP"></select><details id="connection"><summary>Connection options</summary><div class="menu"><button id="dns">Copy DNS rewrites</button><button data-action="refresh_network">Refresh IP addresses</button></div></details></div></div>
+  </fieldset>
+  <fieldset><legend id="game-legend">3. Steam game</legend>
+    <div id="steam-row" class="server-row"><button id="play" data-action="play" disabled>Play</button><button id="protect" data-action="protect">Protect…</button><button id="use-copy" data-action="use_copy">Use a copy…</button></div>
+    <p id="game-info" class="hint">Finding game…</p>
+    <div class="split client-data-row"><button id="client-data-find" data-action="find_client_data">Find MasterData &amp; LocalizeText</button><button id="client-data-source" data-action="choose_client_data">Choose folder…</button></div>
+    <p id="client-data-folder" class="hint"></p>
+    <p id="client-data-info" class="hint" role="status">Not checked</p>
+  </fieldset>
+  <div id="optional-content" class="label-row" hidden>
+    <span>Optional content</span><div class="content-actions"><button id="content-open" type="button">Optional content...</button><button id="content-inline-stop" data-action="content_stop" hidden>Stop</button></div>
+  </div>
+  <pre id="log" aria-label="Launcher log" tabindex="0"></pre>
+  <footer><span id="operation" role="status">Setting up…</span><span class="label-help"><label class="check"><input type="checkbox" id="detailed-logging"> Detailed logging</label><button id="detailed-logging-help" class="help" type="button" aria-label="What does Detailed logging record?">i</button></span><select id="startup-test" aria-label="Start-up test" hidden><option value="">Normal start (8 tables at once)</option><option value="none">Test: no limit</option><option value="ec">Test: EC key</option><option value="limit">Test: 8 at once</option><option value="tables">Test: 8 tables at once</option><option value="ec_tables">Test: EC key, 8 tables at once</option></select><button data-action="save_logs">Save logs</button></footer>
+  <button data-action="open_data">Open data folder</button><p id="data-folder" class="hint"></p>
+  <label class="check update-setting" title="Once a day, asks GitHub (github.com) for the newest public release. Nothing is downloaded or installed, and nothing about you or your account is sent."><input type="checkbox" id="update-check"> Tell me when a new version is out</label>
+</main>
+<dialog id="content-dialog" aria-labelledby="content-title">
+  <h2 id="content-title">Optional content</h2>
+  <p>Install the outfits you want, then choose what to equip in the game. Downloads use your configured source.</p>
+  <div id="content-packs">
+    <section class="content-pack" aria-label="Barret - Sailor Barret">
+    <h3>Barret - Sailor Barret</h3>
+    <p class="hint">Barret's support and healing outfit for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
+    <p id="content-status" class="hint" role="status"></p>
+    <div class="content-actions"><button id="content-check" data-action="content_check">Check availability</button><button id="content-install" data-action="content_install">Install</button><button id="content-stop" data-action="content_stop" hidden>Stop</button></div>
+    <p class="hint">Stop the server to install or repair an outfit. Installed outfits stay available; choose which one to equip in the game.</p>
+    </section>
+      <section class="content-pack" aria-label="Cloud - Alphreid's Regalia">
+      <h3>Cloud - Alphreid's Regalia</h3>
+      <p class="hint">Cloud's masked Loveless outfit for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
+      <p id="content-alphreid-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-alphreid-check" data-action="content_check" data-pack="alphreids-regalia">Check availability</button><button id="content-alphreid-install" data-action="content_install" data-pack="alphreids-regalia">Install</button><button id="content-alphreid-stop" data-action="content_stop" hidden>Stop</button></div>
+      <p class="hint">Installed outfits stay available; choose which one to equip in the game.</p>
+      </section>
+      <section class="content-pack" aria-label="Red XIII - 7th Infantry Disguise">
+      <h3>Red XIII - 7th Infantry Disguise</h3>
+      <p class="hint">Red XIII's SOLDIER disguise for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
+      <p id="content-infantry-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-infantry-check" data-action="content_check" data-pack="seventh-infantry-disguise">Check availability</button><button id="content-infantry-install" data-action="content_install" data-pack="seventh-infantry-disguise">Install</button><button id="content-infantry-stop" data-action="content_stop" hidden>Stop</button></div>
+      <p class="hint">Installed outfits stay available; choose which one to equip in the game.</p>
+      </section>
+      <section class="content-pack" aria-label="Lucia - Wall Market Matriarch">
+      <h3>Lucia - Wall Market Matriarch</h3>
+      <p class="hint">Lucia's Madam M-inspired outfit for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
+      <p id="content-matriarch-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-matriarch-check" data-action="content_check" data-pack="wall-market-matriarch">Check availability</button><button id="content-matriarch-install" data-action="content_install" data-pack="wall-market-matriarch">Install</button><button id="content-matriarch-stop" data-action="content_stop" hidden>Stop</button></div>
+      <p class="hint">Installed outfits stay available; choose which one to equip in the game.</p>
+      </section>
+      <section class="content-pack" aria-label="Cloud - Crimson Winged SOLDIER">
+      <h3>Cloud - Crimson Winged SOLDIER</h3>
+      <p class="hint">Cloud's winged outfit inspired by Kingdom Hearts, for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
+      <p id="content-crimson-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-crimson-check" data-action="content_check" data-pack="crimson-winged-soldier">Check availability</button><button id="content-crimson-install" data-action="content_install" data-pack="crimson-winged-soldier">Install</button><button id="content-crimson-stop" data-action="content_stop" hidden>Stop</button></div>
+      <p class="hint">Installed outfits stay available; choose which one to equip in the game.</p>
+      </section>
+
+      <section class="content-pack" aria-label="Lucia - Strict Instructor's Attire">
+      <h3>Lucia - Strict Instructor's Attire</h3>
+      <p class="hint">Lucia's Academy outfit for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
+      <p id="content-academy-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-academy-check" data-action="content_check" data-pack="lucia-academy">Check availability</button><button id="content-academy-install" data-action="content_install" data-pack="lucia-academy">Install</button><button id="content-academy-stop" data-action="content_stop" hidden>Stop</button></div>
+      <p class="hint">Installed outfits stay available; choose which one to equip in the game.</p>
+      </section>
+
+      <section class="content-pack" aria-label="Sephiroth (Original) - Embodiment of Darkness">
+      <h3>Sephiroth (Original) - Embodiment of Darkness</h3>
+      <p class="hint">Sephiroth (Original)'s Kingdom Hearts outfit for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
+      <p id="content-embodiment-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-embodiment-check" data-action="content_check" data-pack="embodiment-of-darkness">Check availability</button><button id="content-embodiment-install" data-action="content_install" data-pack="embodiment-of-darkness">Install</button><button id="content-embodiment-stop" data-action="content_stop" hidden>Stop</button></div>
+      <p class="hint">Installed outfits stay available; choose which one to equip in the game.</p>
+      </section>
+      <section class="content-pack" aria-label="Tifa - Gilded Rosa Gown">
+      <h4>Tifa - Gilded Rosa Gown</h4>
+      <p class="hint">Tifa's Loveless gown for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
+      <p id="content-gilded-rosa-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-gilded-rosa-check" data-action="content_check" data-pack="tifa-gilded-rosa-gown">Check availability</button><button id="content-gilded-rosa-install" data-action="content_install" data-pack="tifa-gilded-rosa-gown">Install</button><button id="content-gilded-rosa-stop" data-action="content_stop" hidden>Stop</button></div>
+      <p class="hint">Installed outfits stay available; choose which one to equip in the game.</p>
+      </section>
+      <section class="content-pack" aria-label="Zack - Seventh High Rebel">
+      <h3>Zack - Seventh High Rebel</h3>
+      <p class="hint">Zack's student outfit for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
+      <p id="content-rebel-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-rebel-check" data-action="content_check" data-pack="zack-seventh-high-rebel">Check availability</button><button id="content-rebel-install" data-action="content_install" data-pack="zack-seventh-high-rebel">Install</button><button id="content-rebel-stop" data-action="content_stop" hidden>Stop</button></div>
+      <p class="hint">Installed outfits stay available; choose which one to equip in the game.</p>
+      </section>
+      <section class="content-pack" aria-label="Vincent - Clockwork Gunman">
+      <h3>Vincent - Clockwork Gunman</h3>
+      <p class="hint">Vincent's Dimos outfit for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
+      <p id="content-clockwork-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-clockwork-check" data-action="content_check" data-pack="vincent-clockwork-gunman">Check availability</button><button id="content-clockwork-install" data-action="content_install" data-pack="vincent-clockwork-gunman">Install</button><button id="content-clockwork-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Cid - Highwind Legacy">
+      <h3>Cid - Highwind Legacy</h3>
+      <p class="hint">Cid's Dragoon outfit for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
+      <p id="content-highwind-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-highwind-check" data-action="content_check" data-pack="cid-highwind-legacy">Check availability</button><button id="content-highwind-install" data-action="content_install" data-pack="cid-highwind-legacy">Install</button><button id="content-highwind-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Cloud - Seventh Infantry Captain">
+      <h3>Cloud - Seventh Infantry Captain</h3>
+      <p class="hint">Cloud's helmeted infantry outfit for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
+      <p id="content-infantry-captain-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-infantry-captain-check" data-action="content_check" data-pack="cloud-seventh-infantry-captain">Check availability</button><button id="content-infantry-captain-install" data-action="content_install" data-pack="cloud-seventh-infantry-captain">Install</button><button id="content-infantry-captain-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Tifa - Seventh Infantry Trooper">
+      <h3>Tifa - Seventh Infantry Trooper</h3>
+      <p class="hint">Tifa's helmeted infantry outfit for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
+      <p id="content-infantry-trooper-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-infantry-trooper-check" data-action="content_check" data-pack="tifa-seventh-infantry-trooper">Check availability</button><button id="content-infantry-trooper-install" data-action="content_install" data-pack="tifa-seventh-infantry-trooper">Install</button><button id="content-infantry-trooper-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Aerith - Seventh Infantry Medic">
+      <h3>Aerith - Seventh Infantry Medic</h3>
+      <p class="hint">Aerith's helmeted infantry outfit for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
+      <p id="content-infantry-medic-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-infantry-medic-check" data-action="content_check" data-pack="aerith-seventh-infantry-medic">Check availability</button><button id="content-infantry-medic-install" data-action="content_install" data-pack="aerith-seventh-infantry-medic">Install</button><button id="content-infantry-medic-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Matt - Tactical Operator Armor">
+      <h3>Matt - Tactical Operator Armor</h3>
+      <p class="hint">Matt's raised-visor infantry outfit for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
+      <p id="content-tactical-operator-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-tactical-operator-check" data-action="content_check" data-pack="matt-tactical-operator-armor">Check availability</button><button id="content-tactical-operator-install" data-action="content_install" data-pack="matt-tactical-operator-armor">Install</button><button id="content-tactical-operator-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Glenn - Galactic Savior Armor">
+      <h3>Glenn - Galactic Savior Armor</h3>
+      <p class="hint">Glenn's SpaceKnight armor for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
+      <p id="content-galactic-savior-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-galactic-savior-check" data-action="content_check" data-pack="glenn-galactic-savior-armor">Check availability</button><button id="content-galactic-savior-install" data-action="content_install" data-pack="glenn-galactic-savior-armor">Install</button><button id="content-galactic-savior-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Cait Sith - Tri-Elemental Puppet">
+      <h3>Cait Sith - Tri-Elemental Puppet</h3>
+      <p class="hint">Cait Sith and the Moogle’s outfit for the Global game. Exchange one standard 5-star Gear Voucher for it once per account.</p>
+      <p id="content-tri-elemental-puppet-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-tri-elemental-puppet-check" data-action="content_check" data-pack="cait-sith-tri-elemental-puppet">Check availability</button><button id="content-tri-elemental-puppet-install" data-action="content_install" data-pack="cait-sith-tri-elemental-puppet">Install</button><button id="content-tri-elemental-puppet-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Angeal - SOLDIER 1st Class (White Wing)">
+      <h3>Angeal - SOLDIER 1st Class (White Wing)</h3>
+      <p class="hint">Angeal’s white-winged outfit for the Global game. Exchange one standard 5-star Gear Voucher for it once per account.</p>
+      <p id="content-angeal-white-wing-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-angeal-white-wing-check" data-action="content_check" data-pack="angeal-soldier-first-class-white-wing">Check availability</button><button id="content-angeal-white-wing-install" data-action="content_install" data-pack="angeal-soldier-first-class-white-wing">Install</button><button id="content-angeal-white-wing-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Yuffie - Crimson Shadow Shinobi">
+      <h3>Yuffie - Crimson Shadow Shinobi</h3>
+      <p class="hint">Yuffie’s Black and Red outfit for the Global game. Exchange one standard 5-star Gear Voucher for it once per account.</p>
+      <p id="content-crimson-shadow-shinobi-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-crimson-shadow-shinobi-check" data-action="content_check" data-pack="yuffie-crimson-shadow-shinobi">Check availability</button><button id="content-crimson-shadow-shinobi-install" data-action="content_install" data-pack="yuffie-crimson-shadow-shinobi">Install</button><button id="content-crimson-shadow-shinobi-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Young Sephiroth - Covert Operative Attire">
+      <h3>Young Sephiroth - Covert Operative Attire</h3>
+      <p class="hint">Young Sephiroth’s tailored Turk suit for the Global game. Exchange one standard 5-star Gear Voucher for it once per account.</p>
+      <p id="content-covert-operative-attire-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-covert-operative-attire-check" data-action="content_check" data-pack="sephiroth-covert-operative-attire">Check availability</button><button id="content-covert-operative-attire-install" data-action="content_install" data-pack="sephiroth-covert-operative-attire">Install</button><button id="content-covert-operative-attire-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Young Sephiroth - YoRHa Type-51 Attire">
+      <h3>Young Sephiroth - YoRHa Type-51 Attire</h3>
+      <p class="hint">Young Sephiroth’s full-length YoRHa outfit for the Global game. Exchange one standard 5-star Gear Voucher for it once per account.</p>
+      <p id="content-yorha-type-51-attire-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-yorha-type-51-attire-check" data-action="content_check" data-pack="sephiroth-yorha-type-51-attire">Check availability</button><button id="content-yorha-type-51-attire-install" data-action="content_install" data-pack="sephiroth-yorha-type-51-attire">Install</button><button id="content-yorha-type-51-attire-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-collection" aria-label="Wall Market collection">
+      <h3>Wall Market collection</h3>
+      <section class="content-pack" aria-label="Aerith - Modest Dress">
+      <h4>Aerith - Modest Dress</h4>
+      <p class="hint">Aerith's pink Wall Market dress for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
+      <p id="content-modest-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-modest-check" data-action="content_check" data-pack="wall-market-modest-dress">Check availability</button><button id="content-modest-install" data-action="content_install" data-pack="wall-market-modest-dress">Install</button><button id="content-modest-stop" data-action="content_stop" hidden>Stop</button></div>
+      <p class="hint">Installed outfits stay available; choose which one to equip in the game.</p>
+      </section>
+      <section class="content-pack" aria-label="Aerith - Charming Dress">
+      <h4>Aerith - Charming Dress</h4>
+      <p class="hint">Aerith's flowing pink Wall Market dress for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
+      <p id="content-charming-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-charming-check" data-action="content_check" data-pack="wall-market-charming-dress">Check availability</button><button id="content-charming-install" data-action="content_install" data-pack="wall-market-charming-dress">Install</button><button id="content-charming-stop" data-action="content_stop" hidden>Stop</button></div>
+      <p class="hint">Installed outfits stay available; choose which one to equip in the game.</p>
+      </section>
+      <section class="content-pack" aria-label="Tifa - Agile Dress">
+      <h4>Tifa - Agile Dress</h4>
+      <p class="hint">Tifa's sporty Wall Market dress for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
+      <p id="content-agile-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-agile-check" data-action="content_check" data-pack="wall-market-agile-dress">Check availability</button><button id="content-agile-install" data-action="content_install" data-pack="wall-market-agile-dress">Install</button><button id="content-agile-stop" data-action="content_stop" hidden>Stop</button></div>
+      <p class="hint">Installed outfits stay available; choose which one to equip in the game.</p>
+      </section>
+      <section class="content-pack" aria-label="Tifa - Alluring Dress">
+      <h4>Tifa - Alluring Dress</h4>
+      <p class="hint">Tifa's black Wall Market kimono for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
+      <p id="content-alluring-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-alluring-check" data-action="content_check" data-pack="wall-market-alluring-dress">Check availability</button><button id="content-alluring-install" data-action="content_install" data-pack="wall-market-alluring-dress">Install</button><button id="content-alluring-stop" data-action="content_stop" hidden>Stop</button></div>
+      <p class="hint">Installed outfits stay available; choose which one to equip in the game.</p>
+      </section>
+      <section class="content-pack" aria-label="Cloud - Minimalist Dress">
+      <h4>Cloud - Minimalist Dress</h4>
+      <p class="hint">Cloud's black Wall Market dress for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
+      <p id="content-minimalist-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-minimalist-check" data-action="content_check" data-pack="wall-market-minimalist-dress">Check availability</button><button id="content-minimalist-install" data-action="content_install" data-pack="wall-market-minimalist-dress">Install</button><button id="content-minimalist-stop" data-action="content_stop" hidden>Stop</button></div>
+      <p class="hint">Installed outfits stay available; choose which one to equip in the game.</p>
+      </section>
+      <section class="content-pack" aria-label="Cloud - Opulent Dress">
+      <h4>Cloud - Opulent Dress</h4>
+      <p class="hint">Cloud's lavender Wall Market dress for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
+      <p id="content-opulent-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-opulent-check" data-action="content_check" data-pack="wall-market-opulent-dress">Check availability</button><button id="content-opulent-install" data-action="content_install" data-pack="wall-market-opulent-dress">Install</button><button id="content-opulent-stop" data-action="content_stop" hidden>Stop</button></div>
+      <p class="hint">Installed outfits stay available; choose which one to equip in the game.</p>
+      </section>
+      </section>
+  </div>
+  <div class="dialog-buttons"><button id="content-close" type="button">Close</button></div>
+</dialog>
+<dialog id="rebalancing-info">
+  <h2>ECR Rebalancing</h2>
+  <p>Optional changes by the ECR team that rebalance parts of the game. Tick ECR Rebalancing to use them; you can view the changes and enable certain groups of options by clicking Groups &amp; options.</p>
+  <p>Untick ECR Rebalancing to play as in the final game. Stop the server to change these; they take effect when the server starts.</p>
+  <div class="dialog-buttons"><button id="rebalancing-info-close" type="button">Close</button></div>
+</dialog>
+<dialog id="rebalancing-dialog">
+  <h2>ECR Rebalancing</h2>
+  <p>Optional changes by the ECR team that rebalance parts of the game. Tick ECR Rebalancing to use them; each group below can be turned off on its own.</p>
+  <div id="rebalancing-groups"></div>
+  <p>Untick ECR Rebalancing to play as in the final game. Stop the server to change these; they take effect when the server starts. Changes and groups added later start on, and the log names them the next time you start the server.</p>
+  <div class="dialog-buttons"><button id="rebalancing-close" type="button">Close</button></div>
+</dialog>
+<dialog id="detailed-logging-info">
+  <h2>Detailed logging</h2>
+  <p>For sending logs about a problem. The log also gets each connection's timings and, on Android, the phone's network counters, and the newest 50 game calls are kept in logs/calls.</p>
+  <p>Those game calls hold your account's data, so turn this on only while you look into a problem, and send the result of Save logs only to someone you trust. Stop the server to change this; it takes effect when the server starts.</p>
+  <p>On Android, the start-up test menu next to the box changes how the server meets the game's burst of connections at start, for comparing runs on a slow phone. Leave it on Normal start to play.</p>
+  <div class="dialog-buttons"><button id="detailed-logging-info-close" type="button">Close</button></div>
+</dialog>
+<div id="busy" class="busy" role="status" aria-live="polite" hidden>
+  <div class="busy-box"><div class="spinner" aria-hidden="true"></div><p id="busy-title">Setting up…</p><p id="busy-detail" class="hint"></p></div>
+</div>
+</body>
+</html>
