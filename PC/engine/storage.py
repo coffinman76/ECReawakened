@@ -4,11 +4,14 @@ Legacy path translation keeps the engine's existing table and save logic intact.
 Migration is explicit, restartable and refuses to overwrite existing files.
 """
 import contextlib
+import errno
 import os
 from pathlib import Path
 import secrets
 import shutil
 import subprocess
+import threading
+import time
 
 TEMPLATE_FILES = frozenset(('new-account.json', 'tutorial-register.json', 'tutorial-skip.json',
                             'fresh.pb', 'fresh.json'))   # the last two: older builds' recorded template, still moved if found
@@ -174,6 +177,96 @@ def staging(parent, prefix):
         yield str(folder)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+
+
+class LockBusy(RuntimeError):
+    """Another ECR held a lock (exclusive) for as long as the caller would wait."""
+
+
+class _Lock:
+    """A lock file in use in this process: whichever names it goes by, one thread at a time."""
+
+    def __init__(self):
+        self.thread, self.depth, self.users, self.names = threading.RLock(), 0, 0, set()
+        self.native = None            # the open file that has the system's lock, until the last one inside is out
+
+
+_LOCKS, _LOCKS_GUARD = [], threading.Lock()
+
+
+def _lock_names(path, stream):
+    """What tells that two paths are one lock file: the file's identity on its disk where it has one, and its path with
+    links, short names and the \\\\?\\ spelling worked out."""
+    name = os.path.normcase(os.path.realpath(path))
+    for prefix, plain in (('\\\\?\\unc\\', '\\\\'), ('\\\\?\\', '')):
+        if name.startswith(prefix):
+            name = plain + name[len(prefix):]
+            break
+    info = os.fstat(stream.fileno())
+    return {name, (info.st_dev, info.st_ino)} if info.st_ino else {name}
+
+
+def _take(stream):
+    if os.name == 'nt':
+        import msvcrt
+        msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+@contextlib.contextmanager
+def exclusive(path, wait):
+    """Only one thread of one process at a time inside, for everyone using this lock file; LockBusy after `wait`
+    seconds. The system lets go of it when a process ends in any way. A thread that is inside may enter again."""
+    path, until = Path(path), time.monotonic() + wait
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stream, lock = open(path, 'a+b'), None    # closing it lets go of the file's lock
+    try:
+        names = _lock_names(path, stream)     # (kept only while the file is open, so no later file can have them)
+        with _LOCKS_GUARD:
+            lock = next((one for one in _LOCKS if one.names & names), None)
+            if lock is None:
+                lock = _Lock()
+                _LOCKS.append(lock)
+            lock.names |= names
+            lock.users += 1
+        try:
+            if not lock.thread.acquire(timeout=max(0, until - time.monotonic())):
+                raise LockBusy(str(path))
+            try:
+                while lock.native is None:
+                    try:
+                        stream.seek(0)
+                        _take(stream)
+                        lock.native = stream
+                    except OSError as error:
+                        if error.errno in (errno.ENOSYS, getattr(errno, 'EOPNOTSUPP', None), getattr(errno, 'ENOTSUP', None)):
+                            lock.native = stream      # a phone's shared storage has no file locks; the app is one process there
+                            break
+                        if error.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                            raise
+                        if time.monotonic() >= until:
+                            raise LockBusy(str(path)) from error
+                        time.sleep(0.05)
+                lock.depth += 1
+                try:
+                    yield
+                finally:
+                    lock.depth -= 1
+            finally:
+                if not lock.depth and lock.native:
+                    lock.native.close()       # before the next thread tries the file
+                    lock.native = None
+                lock.thread.release()
+        finally:
+            with _LOCKS_GUARD:
+                lock.users -= 1
+                if not lock.users:
+                    _LOCKS.remove(lock)
+    finally:
+        if lock is None or lock.native is not stream:
+            stream.close()
 
 
 ADMIN_ONLY = ('gameassets/masterdata', 'gameassets/language')

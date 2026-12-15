@@ -731,8 +731,17 @@ class DataServer:
         if errors:
             raise DownloadError(f'{len(errors)} game data file(s) could not be downloaded; nothing was replaced. '
                                 f'Download again to retry them. First problem: {self.said(errors[0])}')
+
+        def go_on():
+            if halt.is_set():
+                raise Stopped('Stopped: the files are here, and not installed. Download again to install them.')
+
+        def installing(update):
+            if update.get('phase') == 'waiting':
+                go_on()
+            report(update)
         try:
-            result = client_ingest.install_folder(root, work, language, report, 'Data server')
+            result = client_ingest.install_folder(root, work, language, installing, 'Data server', go_on)
         except Exception as exc:
             log.info('DATA     install failed, previous game data kept: %s', self.said(exc))
             raise
@@ -754,7 +763,7 @@ class DataServer:
         raw = self.need(f'fileindex/{platform}/{number}/catalog.pb', MAX_INDEX)
         try:
             revision = catalogs.inspect_catalog(raw)[0]
-        except (ValueError, IndexError, UnicodeError):
+        except catalogs.UNREADABLE:
             raise DownloadError(f'The data server\'s {platform} asset list is not a complete asset list.') from None
         if revision != number:
             raise DownloadError(f'The data server\'s {platform} asset list is revision {revision}, '
@@ -764,7 +773,10 @@ class DataServer:
         part = folder / f'.{platform}-{number}.{os.getpid()}.download'
         try:
             part.write_bytes(raw)
-            result = catalogs.ingest(platform, part, root=Path(root), skip_unchanged=True)
+            try:
+                result = catalogs.ingest(platform, part, root=Path(root), skip_unchanged=True, trusted=True)
+            except catalogs.ListRefused as error:
+                raise DownloadError(f"The data server's asset list was not installed: {error}.") from error
             log.info('DATA     %s asset list %s: %s', platform, number,
                      'already installed' if result.get('unchanged') else f"installed, {result.get('objects')} files")
             return result
@@ -1340,8 +1352,16 @@ def main(argv=None):
             return _restored_command(server, root, args.platforms)
         if args.command == 'index':
             return _index_command(server, root, args.platforms)
-        server.fileindex(root, args.platform)
-        catalog = catalogs.select(args.platform, root=root)
+        result = server.fileindex(root, args.platform)
+        chosen, passed, failed = catalogs.active(args.platform, root)
+        catalog = chosen.catalog
+        for path, error in failed:
+            print(f'{path} could not be read and is not used ({type(error).__name__}).', flush=True)
+        for other, why in passed:
+            print(f'{args.platform} r{other.revision} is not used: {why}.', flush=True)
+        if not result.get('used'):
+            print(f"The data server's list is r{result['revision']}. A newer one is installed here, and the files are the ones "
+                  'it names.', flush=True)
         skip = _game_cache(args.game) if args.game and args.platform == 'steam' else set()
         entries = catalog.entries()
         todo = [entry for entry in entries if entry[1] not in skip and not _present(root, catalog, entry[1], entry[2])]

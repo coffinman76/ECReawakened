@@ -26,7 +26,7 @@ from pathlib import Path
 # Pack identities and all gameplay definitions are reviewed local code. A remote
 # catalog can choose asset hashes, never a Python module, folder or gameplay ID.
 PACK_ID = 'sailor-barret'
-PACKS = (PACK_ID, 'alphreids-regalia', 'seventh-infantry-disguise', 'wall-market-matriarch', 'crimson-winged-soldier', 'lucia-academy', 'embodiment-of-darkness', 'wall-market-modest-dress', 'wall-market-charming-dress', 'wall-market-agile-dress', 'wall-market-alluring-dress', 'wall-market-minimalist-dress', 'wall-market-opulent-dress', 'tifa-gilded-rosa-gown', 'zack-seventh-high-rebel', 'vincent-clockwork-gunman', 'cid-highwind-legacy', 'cloud-seventh-infantry-captain', 'tifa-seventh-infantry-trooper', 'aerith-seventh-infantry-medic', 'matt-tactical-operator-armor', 'glenn-galactic-savior-armor', 'cait-sith-tri-elemental-puppet', 'angeal-soldier-first-class-white-wing', 'yuffie-crimson-shadow-shinobi', 'sephiroth-covert-operative-attire', 'sephiroth-yorha-type-51-attire')
+PACKS = (PACK_ID, 'alphreids-regalia', 'seventh-infantry-disguise', 'wall-market-matriarch', 'crimson-winged-soldier', 'lucia-academy', 'embodiment-of-darkness', 'wall-market-modest-dress', 'wall-market-charming-dress', 'wall-market-agile-dress', 'wall-market-alluring-dress', 'wall-market-minimalist-dress', 'wall-market-opulent-dress', 'tifa-gilded-rosa-gown', 'zack-seventh-high-rebel', 'vincent-clockwork-gunman', 'cid-highwind-legacy', 'cloud-seventh-infantry-captain', 'tifa-seventh-infantry-trooper', 'aerith-seventh-infantry-medic', 'matt-tactical-operator-armor', 'glenn-galactic-savior-armor', 'cait-sith-tri-elemental-puppet', 'angeal-soldier-first-class-white-wing', 'yuffie-crimson-shadow-shinobi', 'sephiroth-covert-operative-attire', 'sephiroth-yorha-type-51-attire', 'vincent-shinra-executive-attire', 'sephiroth-one-winged-angel', 'angeal-phantom-guardian', 'sephiroth-phantom-prodigy', 'yuffie-wro-scout-attire', 'yuffie-summer-orange', 'yuffie-undercover-operative', 'cloud-ocean-chocobo', 'zack-investigation-division-rogue', 'vincent-corel-outlaw', 'aerith-floral-delight', 'aerith-gilded-honeygirl', 'cid-enforcers-tailored-suit', 'cait-sith-fools-regalia')
 TITLE = 'Sailor Barret'
 FOLDER = 'costume-poc'
 BACKUP = '.costume-poc-backup'
@@ -38,6 +38,9 @@ R_ABILITIES = (11101, 209901, 5, 10)
 REWARD_TEMPLATE = 1002002
 CONSUMPTION = 200000210001  # One standard 5-star Gear Voucher (item 21).
 RARITY = 5
+
+WEAPON_PACKS = ('bandaged-blade', 'twin-stinger-cloud', 'twin-stinger-zack', 'crescent-sickle', 'excalipoor', 'resounding-megaphone', 'iron-megaphone', 'sailors-hook', 'iwatooshi', 'executives-shotgun', 'wall-market-double-barrel', 'savage-dagger')
+
 
 def get_pack(pack=None):
     if pack is None or pack == PACK_ID:
@@ -120,7 +123,89 @@ def get_pack(pack=None):
     if pack == 'sephiroth-yorha-type-51-attire':
         from engine import sephiroth_yorha_type_51_attire
         return sephiroth_yorha_type_51_attire
+    if pack == 'vincent-shinra-executive-attire':
+        from engine import shinra_executive_attire
+        return shinra_executive_attire
+    if pack == 'sephiroth-one-winged-angel':
+        from engine import one_winged_angel
+        return one_winged_angel
+    if pack == 'angeal-phantom-guardian':
+        from engine import phantom_guardian
+        return phantom_guardian
+    if pack == 'sephiroth-phantom-prodigy':
+        from engine import phantom_prodigy
+        return phantom_prodigy
+    if pack == 'yuffie-wro-scout-attire':
+        from engine import wro_scout_attire
+        return wro_scout_attire
+    if pack == 'yuffie-summer-orange':
+        from engine import summer_orange
+        return summer_orange
+    if pack == 'yuffie-undercover-operative':
+        from engine import undercover_operative
+        return undercover_operative
+    if pack == 'cloud-ocean-chocobo':
+        from engine import ocean_chocobo
+        return ocean_chocobo
+    if pack == 'zack-investigation-division-rogue':
+        from engine import investigation_division_rogue
+        return investigation_division_rogue
+    if pack == 'vincent-corel-outlaw':
+        from engine import corel_outlaw
+        return corel_outlaw
+    if pack == 'aerith-floral-delight':
+        from engine import floral_delight
+        return floral_delight
+    if pack == 'aerith-gilded-honeygirl':
+        from engine import gilded_honeygirl
+        return gilded_honeygirl
+    if pack == 'cid-enforcers-tailored-suit':
+        from engine import enforcers_tailored_suit
+        return enforcers_tailored_suit
+    if pack == 'cait-sith-fools-regalia':
+        from engine import fools_regalia
+        return fools_regalia
+    if pack == 'bandaged-blade':
+        from engine import kh_buster_sword
+        return kh_buster_sword
+    if pack == 'crescent-sickle':
+        from engine import crescent_sickle
+        return crescent_sickle.PACK
+    if pack == 'excalipoor':
+        from engine import excalipoor
+        return excalipoor.PACK
+    if pack == 'resounding-megaphone':
+        from engine import resounding_megaphone
+        return resounding_megaphone.PACK
+    if pack == 'iron-megaphone':
+        from engine import iron_megaphone
+        return iron_megaphone.PACK
+    if pack == 'sailors-hook':
+        from engine import sailors_hook
+        return sailors_hook.PACK
+    if pack == 'iwatooshi':
+        from engine import iwatooshi
+        return iwatooshi.PACK
+    if pack == 'executives-shotgun':
+        from engine import executives_shotgun
+        return executives_shotgun.PACK
+    if pack == 'wall-market-double-barrel':
+        from engine import wall_market_double_barrel
+        return wall_market_double_barrel.PACK
+    if pack == 'savage-dagger':
+        from engine import savage_dagger
+        return savage_dagger.PACK
+    if pack in WEAPON_PACKS:
+        from engine import twin_stinger
+        return twin_stinger.PACKS[pack]
     raise ValueError('Unknown optional-content pack.')
+
+
+def content_identity(pack=None):
+    definition = get_pack(pack)
+    if definition.PACK_ID in WEAPON_PACKS:
+        return {'weapon_id': definition.WEAPON, 'base_weapon': definition.STOCK_WEAPON}
+    return {'costume_id': definition.COSTUME, 'base_costume': definition.BASE}
 
 def _state_key(root, pack=None):
     key = str(Path(root).resolve())
@@ -323,8 +408,9 @@ def required_platforms(root, edition):
     if edition == 'android':
         return ['android']
     if edition == 'mobile':
+        from engine import catalogs
         present = [p for p in ('steam', 'android', 'ios')
-                   if any((Path(root) / 'gameassets/fileindex' / p).glob('*/catalog.pb'))]
+                   if catalogs.has_list(p, root)]
         return present or ['android', 'ios']
     return ['steam']
 
@@ -437,6 +523,7 @@ def _selected(root, manifest):
 
 
 def _source_signature(root, manifest, pack=None):
+    from engine import catalogs
     FOLDER = get_pack(pack).FOLDER
     root = Path(root)
     clean = {key: value for key, value in manifest.items() if not key.startswith('_')}
@@ -444,7 +531,10 @@ def _source_signature(root, manifest, pack=None):
              root / 'gameassets/masterdata/stock/tables/m_character_costume.enc',
              root / 'gameassets/masterdata/stock/tables/m_reward.enc']
     for platform in _selected(root, manifest):
-        paths.extend((root / 'gameassets/fileindex' / platform).glob('*/catalog.pb'))
+        for path in catalogs.list_files(platform, root)[0]:
+            # The folders' times change with the notes in them, which say which list is used too.
+            paths += [path, path.parent, catalogs.served_folder(root, catalogs.platform_ids(root)[platform], path.parent.name)]
+    paths.append(root / 'gameassets/fileindex/platforms.json')
     paths.extend(root / f'gameassets/{FOLDER}' / row['file'] for row in manifest['files'])
     stamps = []
     for path in sorted(set(paths)):
@@ -554,19 +644,36 @@ def _scan_names(path, interesting, check=None):
     return revision, frozenset(present)
 
 
+def _added_asset_names(definition):
+    legacy = getattr(definition, 'LEGACY_ASSET_PLAN', {})
+    return set(definition._PLAN.values()) | {definition.ACTION_NAME} | set(legacy.values())
+
+
 def _answer(present, wanted, pack=None):
     """One outfit's answer from the names a list has: every template it needs, and none of the names it would add."""
-    pack_definition = get_pack(pack)
-    added = set(pack_definition._PLAN.values()) | {pack_definition.ACTION_NAME}
-    return set(wanted) <= present and not (present & added)
+    return set(wanted) <= present and not (present & _added_asset_names(get_pack(pack)))
 
 
 def _scan_native(path, wanted, check=None, pack=None):
     """-> (the list's revision, whether it supports this outfit), read now (install and repair, which can be stopped)."""
     pack_definition = get_pack(pack)
-    interesting = frozenset(wanted) | set(pack_definition._PLAN.values()) | {pack_definition.ACTION_NAME}
+    interesting = frozenset(wanted) | _added_asset_names(pack_definition)
     revision, present = _scan_names(path, interesting, check)
     return revision, _answer(present, wanted, pack=pack)
+
+
+def _asset_plan(definition, revision, action=True):
+    legacy = getattr(definition, 'LEGACY_ASSET_PLAN', None)
+    if legacy is not None and revision is not None and revision < definition.FIRST_CURRENT_ASSET_REVISION:
+        return {template: name for template, name in legacy.items()
+                if action or name != definition.ACTION_NAME}
+    plan = dict(definition._PLAN)
+    reveal_revision = getattr(definition, 'DRAW_REVEAL_REVISION', None)
+    if reveal_revision is not None and revision is not None and revision < reveal_revision:
+        plan.pop(definition.DRAW_REVEAL_TEMPLATE, None)
+    if action:
+        plan[definition.ACTION_TEMPLATE] = definition.ACTION_NAME
+    return plan
 
 
 def _all_outfit_names():
@@ -574,8 +681,11 @@ def _all_outfit_names():
     names = set()
     for pack in PACKS:
         definition = get_pack(pack)
-        names |= set(definition._PLAN) | set(definition._PLAN.values())
-        names |= {definition.ACTION_TEMPLATE, definition.ACTION_NAME}
+        names |= set(definition._PLAN) | _added_asset_names(definition)
+        names.add(definition.ACTION_TEMPLATE)
+        names.update(getattr(definition, 'LEGACY_ASSET_PLAN', {}))
+        for dependencies in getattr(definition, 'SUPPLEMENTAL_DEPENDENCIES', {}).values():
+            names.update(dependencies)
     return frozenset(names)
 
 
@@ -615,34 +725,32 @@ def _cached_native(path, stamp, wanted, pack=None):
     _stamp of its stat). The outfit's own templates and names decide the answer; only the reading is shared."""
     pack_definition = get_pack(pack)
     interesting = _all_outfit_names()
-    own = frozenset(wanted) | set(pack_definition._PLAN.values()) | {pack_definition.ACTION_NAME}
+    own = frozenset(wanted) | _added_asset_names(pack_definition)
     if not own <= interesting:           # an outfit outside PACKS (a test's): its names are part of what is asked
         interesting = interesting | own
     revision, present = _native_index(path, stamp, interesting)
     return revision, _answer(present, wanted, pack=pack)
 
 
-def check_indexes(root, needed, action=True, check=None, pack=None):
+def check_indexes(root, needed, action=True, check=None, pack=None, revision=None):
     """Pure local template preflight, shared by install and Start; never downloads."""
     pack_definition = get_pack(pack)
-    ACTION_TEMPLATE = pack_definition.ACTION_TEMPLATE
-    _PLAN = pack_definition._PLAN
-    from engine import storage
-    wanted = tuple(sorted(set(_PLAN) | ({ACTION_TEMPLATE} if action else set())))
+    plan = _asset_plan(pack_definition, revision, action)
+    from engine import catalogs
+    supplemental = getattr(pack_definition, 'SUPPLEMENTAL_DEPENDENCIES', {})
+    extra = {dependency for template in plan for dependency in supplemental.get(template, ())}
+    wanted = tuple(sorted(set(plan) | extra))
     for platform in needed:
         if check is not None:
             check()
-        candidates = list((Path(root) / 'gameassets/fileindex' / platform).glob('*/catalog.pb'))
-        if platform == 'steam' and not candidates:
-            legacy = Path(storage.path('gamedata', 'assets.list', root=root))
-            if legacy.is_file():
-                candidates = [legacy]
-        answers = []
-        for path in candidates:
+        chosen = catalogs.active(platform, root)[0]        # the one a start uses
+        supported = False
+        if chosen:
+            path = chosen.path
             info = path.stat()
-            answers.append(_scan_native(path, wanted, check, pack=pack) if check is not None else
-                           _cached_native(str(path), _stamp(info), wanted, pack=pack))
-        if not answers or not max(answers, key=lambda answer: answer[0])[1]:
+            supported = (_scan_native(path, wanted, check, pack=pack) if check is not None else
+                         _cached_native(str(path), _stamp(info), wanted, pack=pack))[1]
+        if not supported:
             raise ValueError('The installed asset list lacks compatible costume templates.')
 
 
@@ -653,17 +761,19 @@ def _stock_ids(path, modified, size):
 
 
 def stock_problem(root, pack=None):
-    pack_definition = get_pack(pack)
-    BASE = pack_definition.BASE
-    COSTUME = pack_definition.COSTUME
-    path = Path(root) / 'gameassets/masterdata/stock/tables/m_character_costume.enc'
+    identity = content_identity(pack)
+    weapon = 'weapon_id' in identity
+    kind = 'weapon' if weapon else 'costume'
+    added, base = identity.values()
+    table = 'm_weapon' if weapon else 'm_character_costume'
+    path = Path(root) / f'gameassets/masterdata/stock/tables/{table}.enc'
     if path.is_file():
         info = path.stat()
         ids = _stock_ids(str(path), info.st_mtime_ns, info.st_size)
-        if COSTUME in ids:
-            return 'game data now uses the reserved costume ID; its stock definition is preserved'
-        if BASE not in ids:
-            return 'the original costume template is no longer in game data'
+        if added in ids:
+            return f'game data now uses the reserved {kind} ID; its stock definition is preserved'
+        if base not in ids:
+            return f'the original {kind} template is no longer in game data'
     return None
 
 
@@ -712,12 +822,12 @@ def config(root, pack=None):
         problem=_problem(root,manifest,persisted=False, pack=pack)
         if ready and not problem:
             try:
+                from engine import catalogs
                 selected=_selected(root,manifest)
                 # Legacy authoring ZIP tests can supply an in-memory catalog only.
-                if manifest['format']==3:
-                    check_indexes(root,selected,action=_has_action(manifest, pack=pack), pack=pack)
-                elif any(any((Path(root)/'gameassets/fileindex'/p).glob('*/catalog.pb')) for p in selected):
-                    check_indexes(root,selected,action=_has_action(manifest, pack=pack), pack=pack)
+                if manifest['format']==3 or any(catalogs.has_list(p, root) for p in selected):
+                    check_indexes(root, selected, action=_has_action(manifest, pack=pack),
+                                  pack=pack, revision=manifest.get('revision', 1))
                 problem=stock_problem(root, pack=pack)
             except (OSError,ValueError,TypeError):
                 problem='the installed asset list or game data no longer supports this pack'
@@ -744,7 +854,6 @@ def apply_recipe(root,recipe, pack=None):
     REWARD = pack_definition.REWARD
     REWARD_SET = pack_definition.REWARD_SET
     REWARD_TEMPLATE = pack_definition.REWARD_TEMPLATE
-    R_ABILITIES = pack_definition.R_ABILITIES
     SHOP_ITEM = pack_definition.SHOP_ITEM
     TEXT = pack_definition.TEXT
     TITLE = pack_definition.TITLE
@@ -768,7 +877,6 @@ def apply_recipe(root,recipe, pack=None):
     row=list(base)
     ready=manifest.get('_ready',True)
     row[0]=COSTUME;row[2]=COSTUME if ready else BASE;row[9]=TEXT
-    row[5:9]=R_ABILITIES
     if RARITY is not None:row[12:14]=[RARITY, 100]
     # Older visual-only packs have no costume action asset: never expose a C
     # ability whose native lookup cannot succeed. Keep their R abilities.
@@ -778,10 +886,15 @@ def apply_recipe(root,recipe, pack=None):
         row[11] = getattr(pack_definition, 'PANEL_RENDER_ENVIRONMENT', row[11])
     # Preserve the base appearance/parameter links; gameplay belongs only to this new row.
     label=(TITLE if ready else TITLE + ' (needs repair)') if manifest['format']==3 else TITLE + ' (POC)'
-    additions={'m_character_costume':[row]}
-    additions.update(_ability_rows(pack=pack))
-    text={'m_character_costume':{TEXT:label}}
-    text.update(_ability_texts(pack=pack))
+    gameplay = getattr(pack_definition, 'gameplay_for_revision', None)
+    if gameplay is None:
+        r_abilities, ability_rows, ability_texts = (
+            pack_definition.R_ABILITIES, _ability_rows(pack=pack), _ability_texts(pack=pack))
+    else:
+        r_abilities, ability_rows, ability_texts = gameplay(manifest.get('revision', 1))
+    row[5:9] = r_abilities
+    additions={'m_character_costume':[row], **ability_rows}
+    text={'m_character_costume':{TEXT:label}, **ability_texts}
     # Retain definitions for acquired gear and shop history even when files need
     # repair. Complete installed outfits always use their own appearance.
     if manifest:
@@ -823,9 +936,27 @@ def _revision(folder,ident,base,fingerprint, pack=None):
     temporary=path.with_name(path.name+'.'+secrets.token_hex(6)+'.tmp');temporary.write_text(json.dumps(state,indent=2));temporary.replace(path)
     return revision
 
+def _entry_parts(pack_definition, entry, source, replacements, remap, native):
+    # Older costume action metadata still points at stock bundles. An outfit
+    # that ships its own action timeline may opt into remapping those pointers.
+    remap_action = (getattr(pack_definition, 'REMAP_ACTION_DEPENDENCIES', False)
+                    and entry['template'] == getattr(pack_definition, 'REMAP_ACTION_TEMPLATE',
+                                                     pack_definition.ACTION_TEMPLATE))
+    remap_dependencies = remap_action or entry['name'] != pack_definition.ACTION_NAME
+    parts = [(field, wire, remap.get(value, value) if field == 8 and wire == 0 and remap_dependencies
+              else replacements.get(field, value)) for field, wire, value in source]
+    supplemental = getattr(pack_definition, 'SUPPLEMENTAL_DEPENDENCIES', {}).get(entry['template'], ())
+    existing = {value for field, wire, value in parts if field == 8 and wire == 0}
+    for dependency in supplemental:
+        ident = next(value for field, _, value in native[dependency][1] if field == 1)
+        if ident not in existing:
+            parts.append((8, 0, ident))
+            existing.add(ident)
+    return parts
+
+
 def extend(registry,root,log=None, pack=None):
     pack_definition = get_pack(pack)
-    ACTION_NAME = pack_definition.ACTION_NAME
     COSTUME = pack_definition.COSTUME
     own=config(root, pack=pack)
     if own is None:return registry
@@ -848,6 +979,8 @@ def extend(registry,root,log=None, pack=None):
         entries=_entries(manifest,catalog.platform) if manifest.get('_ready',True) else []
         if entries:
             wanted={f['template'] for f in entries}
+            supplemental=getattr(pack_definition,'SUPPLEMENTAL_DEPENDENCIES',{})
+            wanted.update(dep for entry in entries for dep in supplemental.get(entry['template'], ()))
             templates={};top=0;known=set()
             for ff,ww,v,_ in fields(raw):
                 if ff not in (2,4) or ww!=2:continue
@@ -873,9 +1006,7 @@ def extend(registry,root,log=None, pack=None):
                 obj=next(n for n in ('CP'+md5[k:k+4] for k in range(29)) if n not in used);used.add(obj)
                 ff,source,_=templates[entry['template']]
                 replace={1:ids[entry['template']],3:entry['name'].encode(),4:entry['size'],5:entry['crc'],9:1,10:md5.encode(),11:obj.encode()}
-                # The action metadata retains stock external pointers; unlike the
-                # renamed model bundles it must keep the original dependency IDs.
-                parts=[(f,w,remap.get(x,x) if f==8 and w==0 and entry['name']!=ACTION_NAME else replace.get(f,x)) for f,w,x in source]
+                parts=_entry_parts(pack_definition,entry,source,replace,remap,templates)
                 adds.append((ff,2,storyart._encode(parts)))
             raw+=storyart._encode(adds)
         revision=_revision(folder,ident,catalog.revision,fingerprint, pack=pack)
@@ -938,9 +1069,11 @@ def extend_all(registry,root,log=None,packs=None):
         idents=_selected_catalogs(registry,root,manifest)
         plans[pack]=idents
         if not manifest.get('_ready',True):continue
+        supplemental=getattr(get_pack(pack),'SUPPLEMENTAL_DEPENDENCIES',{})
         for ident in idents:
             for entry in _entries(manifest,registry.catalogs[ident].platform):
                 asked.setdefault(ident,set()).update((entry['template'],entry['name']))
+                asked[ident].update(supplemental.get(entry['template'],()))
     native={}                               # ident -> ({name: (field, frames)} of the asked names it has, highest id)
     for ident,names in asked.items():
         native[ident]=storyart._entries(registry.catalogs[ident].data,names)
@@ -952,7 +1085,7 @@ def extend_all(registry,root,log=None,packs=None):
     ready_packs=[]
     for pack,own in configured:
         pack_definition=get_pack(pack)
-        ACTION_NAME=pack_definition.ACTION_NAME
+        supplemental=getattr(pack_definition,'SUPPLEMENTAL_DEPENDENCIES',{})
         COSTUME=pack_definition.COSTUME
         folder,manifest,enabled,fingerprint=own
         idents=plans[pack]
@@ -966,6 +1099,7 @@ def extend_all(registry,root,log=None,packs=None):
             if entries:
                 found=native[ident][0]
                 if (any(entry['template'] not in found or entry['template'] in taken[ident] for entry in entries)
+                        or any(dep not in found for entry in entries for dep in supplemental.get(entry['template'],()))
                         or any(entry['name'] in found or entry['name'] in taken[ident] for entry in entries)):
                     problem=True
                     break
@@ -1012,9 +1146,7 @@ def extend_all(registry,root,log=None,packs=None):
                     obj=next(n for n in ('CP'+md5[k:k+4] for k in range(29)) if n not in used);used.add(obj)
                     ff,source,_=templates[entry['template']]
                     replace={1:ids[entry['template']],3:entry['name'].encode(),4:entry['size'],5:entry['crc'],9:1,10:md5.encode(),11:obj.encode()}
-                    # The action metadata retains stock external pointers; unlike the
-                    # renamed model bundles it must keep the original dependency IDs.
-                    parts=[(f,w,remap.get(x,x) if f==8 and w==0 and entry['name']!=ACTION_NAME else replace.get(f,x)) for f,w,x in source]
+                    parts=_entry_parts(pack_definition,entry,source,replace,remap,found)
                     adds.append((ff,2,storyart._encode(parts)))
                 chunks.setdefault(ident,[]).append(storyart._encode(adds))
                 top[ident]+=len(entries)
@@ -1054,32 +1186,31 @@ MANIFEST = f'gameassets/{FOLDER}/manifest.json'
 
 def _validate_manifest(manifest, pack=None):
     pack_definition = get_pack(pack)
-    ACTION_NAME = pack_definition.ACTION_NAME
-    ACTION_TEMPLATE = pack_definition.ACTION_TEMPLATE
-    BASE = pack_definition.BASE
-    COSTUME = pack_definition.COSTUME
+    identity = content_identity(pack)
     MAX_PACK = pack_definition.MAX_PACK
-    _PLAN = pack_definition._PLAN
     if isinstance(manifest,dict) and manifest.get('format')==3:
         platforms=manifest.get('platforms')
         rows=manifest.get('files')
         if (not isinstance(platforms,list) or not platforms or len(platforms)!=len(set(platforms))
                 or set(platforms)-{'steam','android','ios'} or manifest.get('definition')!=1
                 or type(manifest.get('revision')) is not int or not 1<=manifest['revision']<2**31
-                or not isinstance(rows,list) or len(rows)!=(len(_PLAN)+1)*len(platforms)):
+                or not isinstance(rows,list)
+                or len(rows) != len(_asset_plan(pack_definition, manifest['revision'])) * len(platforms)):
             raise ValueError('Invalid multi-platform optional-content manifest.')
         for platform in platforms:
-            _validate_manifest({'format':2,'platform':platform,'costume_id':manifest.get('costume_id'),
-                                'base_costume':manifest.get('base_costume'),'files':_entries(manifest,platform)}, pack=pack)
+            _validate_manifest({'format': 2, 'platform': platform, 'revision': manifest['revision'],
+                                'files': _entries(manifest, platform),
+                                **{key: manifest.get(key) for key in identity}}, pack=pack)
         if sum(row['size'] for row in rows)>MAX_PACK:raise ValueError('The optional-content set exceeds its size limit.')
         return
     if (not isinstance(manifest, dict) or manifest.get('format') not in (1, 2)
             or manifest.get('platform') not in ('steam', 'android', 'ios')
-            or manifest.get('costume_id') != COSTUME or manifest.get('base_costume') != BASE):
+            or any(manifest.get(key) != value for key, value in identity.items())):
         raise ValueError('Unsupported optional costume pack.')
-    plan = dict(_PLAN)
-    if manifest['format'] == 2:
-        plan[ACTION_TEMPLATE] = ACTION_NAME
+    revision = manifest.get('revision', 1)
+    if type(revision) is not int or not 1 <= revision < 2**31:
+        raise ValueError('Invalid optional-content pack revision.')
+    plan = _asset_plan(pack_definition, revision, action=manifest['format'] == 2)
     entries = manifest.get('files')
     if not isinstance(entries, list) or len(entries) != len(plan):
         raise ValueError('The costume pack must contain its complete fixed asset set.')
@@ -1182,9 +1313,9 @@ def identify_pack(file):
     """Recognize one reviewed local archive; never take a module name from a ZIP."""
     with zipfile.ZipFile(file) as archive:
         names = set(archive.namelist())
-    found = [pack for pack in PACKS if get_pack(pack).MANIFEST in names]
+    found = [pack for pack in (*PACKS, *WEAPON_PACKS) if get_pack(pack).MANIFEST in names]
     if len(found) > 1:
-        raise ValueError('Import one optional outfit at a time.')
+        raise ValueError('Import one optional-content pack at a time.')
     return found[0] if found else None
 
 
@@ -1200,7 +1331,8 @@ def _import_zip(root, file, platform='android', pack=None, durable=False):
     directory renames. Asset files are never published individually.
     """
     pack_definition = get_pack(pack)
-    COSTUME = pack_definition.COSTUME
+    identity = content_identity(pack)
+    result_identity = {key: value for key, value in identity.items() if key.endswith('_id')}
     FOLDER = pack_definition.FOLDER
     MANIFEST = pack_definition.MANIFEST
     STAGE_PREFIX = pack_definition.STAGE_PREFIX
@@ -1232,7 +1364,8 @@ def _import_zip(root, file, platform='android', pack=None, durable=False):
             if durable:
                 # Phone test imports use the same registered, repairable state as
                 # a downloaded pack. Released Sailor ZIP imports keep their API.
-                check_indexes(root, [platform], action=_has_action(manifest, pack=pack), pack=pack)
+                check_indexes(root, [platform], action=_has_action(manifest, pack=pack),
+                              pack=pack, revision=manifest.get('revision', 1))
                 problem = stock_problem(root, pack=pack)
                 if problem:
                     raise ValueError('The installed game data does not support this optional outfit.')
@@ -1264,7 +1397,7 @@ def _import_zip(root, file, platform='android', pack=None, durable=False):
             (stage / 'manifest.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
         if durable:
             publish_staged(root, stage, manifest, pack=pack)
-            return {'costume_id': COSTUME, 'files': len(manifest['files']), 'platform': platform}
+            return {**result_identity, 'files': len(manifest['files']), 'platform': platform}
         # Keep monotonic catalog revisions, including when importing an older pack.
         if (folder / 'state.json').is_file():
             shutil.copy2(folder / 'state.json', stage / 'state.json')
@@ -1279,7 +1412,7 @@ def _import_zip(root, file, platform='android', pack=None, durable=False):
             raise
         if backup.exists():
             shutil.rmtree(backup)
-        return {'costume_id': COSTUME, 'files': len(manifest['files']), 'platform': platform}
+        return {**result_identity, 'files': len(manifest['files']), 'platform': platform}
     finally:
         if stage.exists():
             shutil.rmtree(stage)

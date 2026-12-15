@@ -13439,6 +13439,8 @@
   "events": [13001, 13002, 13005, 13006, 13007, 13009, 13010, 13011, 13012, 13013, 13014]},
  "consumption_set_additions": [[200000522000, 20000052, 2000]],
  "shop_item_additions": [
+  {"shop_item": 101007003, "like": 101007002, "reward": 20000021, "reward_set": 160101007003, "text_id": 802000101007003, "name": "Daily Pack II", "art": "daily-pack-ii", "count": 1, "order": 1, "columns": {"3": 5, "8": 200001500, "16": 101007003}},
+  {"shop_item": 101007004, "like": 101007002, "reward": 20000022, "reward_set": 160101007004, "text_id": 802000101007004, "name": "Daily Pack III", "art": "daily-pack-iii", "count": 1, "order": 2, "columns": {"3": 5, "8": 200001500, "16": 101007004}},
   {"shop_item": 235121027, "like": 235121026, "reward": 21001054, "count": 1, "order": 12},
   {"shop_item": 302001101, "like": 302001001, "reward": 10010313, "count": 1, "order": 9982},
   {"shop_item": 302001102, "like": 302001001, "reward": 10010333, "count": 1, "order": 9981},

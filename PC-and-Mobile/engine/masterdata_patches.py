@@ -19,15 +19,21 @@ The launcher's ECR Rebalancing box (game.json "ecr_rebalancing", recipe "ecr_reb
 while it is on.
 """
 import base64
+import contextlib
 import copy
 import gzip
 import hashlib
 import json
+import logging
 import marshal
+import os
 from pathlib import Path
 import re
+import secrets
 import shutil
+import stat
 import sys
+import time
 
 import lz4.frame
 import msgpack
@@ -123,6 +129,9 @@ def _language(root, recipe, source):
             names = {entry['id']: entry['value'] for entry in text('m_reward')['data']}
             rewards = {row[0]: row for row in source('m_reward')}
             for added in recipe['shop_item_additions']:
+                if 'name' in added:
+                    wanted.setdefault('m_shop_item', {})[added['text_id']] = added['name']
+                    continue
                 text_id = rewards[added['reward']][3]
                 if text_id not in present and text_id in names:
                     wanted.setdefault('m_shop_item', {})[text_id] = names[text_id]
@@ -330,7 +339,8 @@ def _add_offline_rows(tables, recipe, source):
         add('m_consumption_set', [set_id])
         add('m_consumption_set_consumption_rel', [set_id, set_id, reward, count])
     # A shop item copied from a neighbour in the same exchange ("like"), selling another reward. Its reward set
-    # follows the game's own numbering for one reward (reward id * 10000 + 1); its name is the reward's text id.
+    # normally uses the game's one-reward numbering (reward id * 10000 + 1) and the reward's text id.
+    # "reward_set" sets a different reward-set ID, and "text_id" with "name" gives the listing its own text.
     # "columns" ({column: value}) changes other cells of the copy, such as its price (col 8) or refill (col 17).
     for added in recipe.get('shop_item_additions', []):
         like = next((row for row in tables.get('m_shop_item', []) if row[0] == added['like']), None)
@@ -338,9 +348,10 @@ def _add_offline_rows(tables, recipe, source):
         if like is None or reward is None or len(reward) <= 3:
             raise ValueError(f"MasterData is incomplete or incompatible: shop item {added['shop_item']} "
                              f"needs shop item {added['like']} and reward {added['reward']}")
-        reward_set = added['reward'] * 10000 + 1
+        reward_set = added.get('reward_set', added['reward'] * 10000 + 1)
         row = list(like)
-        row[0], row[6], row[11], row[13] = added['shop_item'], reward_set, added['order'], reward[3]
+        row[0], row[6], row[11] = added['shop_item'], reward_set, added['order']
+        row[13] = added.get('text_id', reward[3])
         for column, value in added.get('columns', {}).items():
             if not 0 <= int(column) < len(row) or int(column) in (0, 6, 11, 13):
                 raise ValueError(f"shop item {added['shop_item']}: column {column} can't be set")
@@ -411,25 +422,425 @@ def _valid_live(live, stock_catalog, expected, text=({}, {})):
         return False
 
 
-def _replace_directory(staged, destination, root):
-    """Swap a complete tree, rolling back the previous tree if promotion fails."""
-    backup = destination.with_name(destination.name + '.previous')
-    for directory in (staged, destination, backup):
-        _safe_tree(directory, root)
-    if backup.exists():
-        raise ValueError(f'Previous MasterData recovery folder exists: {backup}; restore it before retrying')
-    moved = destination.exists()
-    if moved:
-        destination.rename(backup)
+# Swapping the live folder. The old one is renamed aside, the new one renamed in, and only then the old one deleted, so
+# at every moment one whole folder is there. One ECR at a time does any of it (live_lock, gameassets/masterdata/live.lock).
+#   .live-<12 hex>           the new one, being made
+#   live.previous-<16 hex>   the old one, aside
+#   live.swap.json           written before each step: "owned" names the folders above that ECR still has to delete, and
+#                            "previous" the one a swap has aside just now. "making" and "kept" are written before the
+#                            folder has its name, so they say what ECR was about to do, not that it did;
+#   .ecr-folder              inside the folder (MARK) says that: the name ECR gave it. "deleting" is written once that was
+#                            read, as a delete cut short may have taken the mark.
+# Only a folder with both is ever deleted or renamed back: a name alone says nothing about who made it. Versions up to
+# 12-10 made a plain live.previous and no record. That one, and any other that looks like ECR's, can be copied back when
+# live is missing, and stays where it is for the player to delete.
+MARK = '.ecr-folder'
+PREVIOUS = re.compile(r'live\.previous(?:-[0-9a-f]{16})?')
+OWNED = re.compile(r'live\.previous-[0-9a-f]{16}|\.live-[0-9a-f]{12}')
+RETRY_DELAYS = (0.1, 0.2, 0.4, 0.8)
+LOCK_WAIT = 120                     # seconds another ECR may take to make its game data
+
+
+class GameDataBusy(ValueError):
+    """The game data folder cannot be used just now; nothing was lost, and the message says what to do."""
+
+
+def _refused(error):
+    """Windows would not let us: a sharing or lock violation (32, 33: another program has it open), or access denied (5),
+    which is either that or a folder this account may not change. open() gives a PermissionError without the number."""
+    return os.name == 'nt' and (isinstance(error, PermissionError) or getattr(error, 'winerror', None) in (5, 32, 33))
+
+
+def _patiently(action, what, kept):
+    """action(), tried again for a moment while Windows refuses it."""
+    for delay in (*RETRY_DELAYS, None):
+        try:
+            return action()
+        except OSError as error:
+            if not _refused(error):
+                raise
+            if delay is None:
+                if getattr(error, 'winerror', None) in (32, 33):
+                    why = 'another program, such as OneDrive or a virus scanner, has it open'
+                    todo = 'Pause syncing or close that program, then open the launcher again'
+                else:
+                    why = ('Windows denied access: another program, such as OneDrive or a virus scanner, may have it open, '
+                           'or this Windows account may not be allowed to change it')
+                    todo = ('Pause syncing or close that program, then open the launcher again. If it stays, check the '
+                            "permissions of ECR's gameassets folder")
+                raise GameDataBusy(f'The game data folder could not be {what}: {why} ({error}). {kept} {todo}') from error
+            time.sleep(delay)
+
+
+def patiently_read(action):
+    """action(), which reads the game data, tried again for a moment while Windows refuses it (_patiently)."""
+    return _patiently(action, 'read', 'Nothing was changed.')
+
+
+@contextlib.contextmanager
+def live_lock(root, wait=None):
+    """Held while the live folder is checked, swapped, cleaned up after or read as a whole, and while the stock data it is
+    made from is replaced (engine/stock_swap.py). wait: seconds, LOCK_WAIT if not given."""
+    live = Path(storage.path('gamedata', 'live', root=Path(root).resolve(), legacy_fallback=False))
+
+    def enter():                          # a new one for each try: a context manager can be entered only once
+        lock = storage.exclusive(live.with_name('live.lock'), LOCK_WAIT if wait is None else wait)
+        lock.__enter__()
+        return lock
     try:
-        staged.rename(destination)
-    except OSError:
-        if moved:
-            backup.rename(destination)
+        lock = _patiently(enter, 'used', 'Nothing was changed.')
+    except storage.LockBusy as error:
+        raise GameDataBusy('Another ECR is still preparing the game data. Wait for it to finish, or close it, then open '
+                           'the launcher again') from error
+    try:
+        yield
+    finally:
+        lock.__exit__(None, None, None)
+
+
+def _swap_note(live):
+    return live.with_name('live.swap.json')
+
+
+def _mark(folder, name):
+    """Say inside a folder that is ECR's which name ECR gives it."""
+    (folder / MARK).write_text(name + '\n', encoding='utf-8')
+
+
+def _ours(folder):
+    """ECR gave this folder its name: what is inside says so. GameDataBusy or OSError when that cannot be read now."""
+    try:
+        return _patiently((folder / MARK).read_bytes, 'read', 'Nothing was changed.').strip() == folder.name.encode()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def _read_note(live):
+    """(the folder a swap has aside or None, {folder ECR still has to delete: 'making', 'kept' or 'deleting'}). A note that
+    is damaged says nothing, so nothing is deleted on its word."""
+    try:
+        note = json.loads(_patiently(lambda: _swap_note(live).read_text(encoding='utf-8'), 'read', 'Nothing was changed.'))
+        previous, owned = note.get('previous'), note.get('owned', {})
+        return (previous if isinstance(previous, str) and PREVIOUS.fullmatch(previous) else None,
+                {name: state for name, state in owned.items() if OWNED.fullmatch(name) and state in ('kept', 'deleting', 'making')})
+    except FileNotFoundError:
+        return None, {}
+    except GameDataBusy:
         raise
-    if moved:
-        _safe_tree(backup, root)
-        shutil.rmtree(backup)
+    except (ValueError, AttributeError):
+        logging.getLogger('svc').warning('game data: %s is damaged; folders from earlier updates are left as they are',
+                                         _swap_note(live).name)
+        return None, {}
+
+
+def _write_note(live, previous, owned):
+    """The whole note or none of it: what was there stays when this fails or the process ends."""
+    note = _swap_note(live)
+    if not previous and not owned:
+        note.unlink(missing_ok=True)
+        return
+    part = note.with_name(note.name + '.part')          # one name: the lock lets one writer in
+    with open(part, 'w', encoding='utf-8') as out:
+        out.write(json.dumps({'previous': previous, 'owned': owned}, indent=1) + '\n')
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(part, note)
+
+
+def _tidy_note(live):
+    """Drop what is no longer there from the note, after a swap that did not go through."""
+    try:
+        before = noted, owned = _read_note(live)
+        owned = {name: state for name, state in owned.items() if os.path.lexists(live.with_name(name))}
+        after = None if os.path.lexists(live) else noted, owned
+        if after != before:
+            _write_note(live, *after)
+    except (OSError, ValueError):
+        pass                              # the next start does it
+
+
+def _set_aside(live):
+    """The folders beside live that hold an earlier one, the one the note has aside first and then the newest."""
+    noted, owned = _read_note(live)
+    found = []
+    for name in os.listdir(live.parent) if live.parent.is_dir() else ():
+        path = live.with_name(name)
+        if PREVIOUS.fullmatch(name) and owned.get(name) != 'deleting':
+            try:
+                if stat.S_ISDIR(path.lstat().st_mode):
+                    found.append((name == noted, path.stat().st_mtime_ns, path))
+            except OSError:
+                pass
+    return [path for _, _, path in sorted(found, reverse=True)]
+
+
+def _reference(folder, root):
+    """(its language reference or None, 'ours', 'manual' or 'unknown'): who set it. Ours names the text ECR made, which
+    the folder serves as text/catalog.enc. 'unknown': what would tell is gone or cannot be read."""
+    try:
+        reference = (folder / 'x-master-language-path.txt').read_text(encoding='utf-8').strip()
+    except FileNotFoundError:
+        return None, 'ours'
+    except (OSError, ValueError):
+        return None, 'unknown'
+    try:
+        served = json.loads((folder / 'served_paths.json').read_text())
+        if isinstance(served, dict) and '/catalogs/' in ''.join(served):      # (not one emptied by damage)
+            return reference, 'ours' if served.get(reference) == 'text/catalog.enc' else 'manual'
+    except (OSError, ValueError, TypeError):
+        pass
+    # No list of what the folder serves. ECR's and the publisher's are named after the text catalog's own digest.
+    name = re.fullmatch(r'/language_catalogs/[^/]+/([A-Z2-7]{52})\.json', reference)
+    if not name:
+        return reference, 'manual'
+    try:
+        if _digest((folder / 'text/catalog.enc').read_bytes()) == name[1]:
+            return reference, 'ours'
+    except OSError:
+        pass
+    for pointer in ('language-path.txt', 'language-path-ja.txt'):
+        try:
+            if (root / 'gameassets/language' / pointer).read_text(encoding='utf-8').strip() == reference:
+                return reference, 'manual'
+        except (OSError, ValueError):
+            pass
+    return reference, 'unknown'
+
+
+def _reference_set_aside(live, root):
+    """The file with a language reference set by hand in a folder set aside, for a live folder that has to be made again
+    from nothing; None when there is none. One that may be ECR's own old one is not used: it would name text that is
+    gone. Its folder stays (_clean_up)."""
+    unknown = []
+    for path in _set_aside(live):
+        reference, kind = _patiently(lambda: _reference(path, root), 'read', 'Nothing was changed.')
+        if kind == 'manual':
+            return path / 'x-master-language-path.txt'
+        if kind == 'unknown':
+            unknown.append(path.name)
+    if unknown:
+        logging.getLogger('svc').warning('game data: the language reference in %s was not used, as nothing says whether it '
+                                         'was set by hand; the folder is kept', ', '.join(unknown))
+    return None
+
+
+def _recover_live(live, root):
+    """Put a folder set aside back when live is missing: a swap stopped between its two renames."""
+    if os.path.lexists(live):
+        return
+    kept = 'Nothing was changed: the game data is in the folder beside it named live.previous.'
+    found = _set_aside(live)
+    if not found:
+        return
+    noted, owned = _read_note(live)
+    blocked = None
+    for path in found:
+        try:
+            whole = _patiently(lambda: _live_intact(path, strict=True), 'checked', kept)
+        except GameDataBusy as error:
+            blocked = blocked or error
+            if path.name == noted:
+                break                         # the one that was live: wait for it
+            continue
+        if whole:
+            break
+        if path.name == noted and _reference(path, root)[1] == 'manual':
+            return                            # damaged, which is why it was being replaced; the rebuild takes its reference
+    else:
+        path = None
+    if path is None or blocked and path.name == noted:
+        if blocked:
+            raise blocked
+        return
+    _patiently(lambda: _safe_tree(path, root), 'checked', kept)
+    if path.name in owned and _ours(path):
+        _patiently(lambda: path.rename(live), 'put back', kept)
+    else:                                     # not surely ECR's to take: a copy
+        staged = _new_staged(live)
+        try:
+            _patiently(lambda: _copy_tree(path, staged), 'put back', kept)
+            if not _live_intact(staged):
+                raise GameDataBusy(f'{path.name} changed while it was copied. {kept} Open the launcher again')
+            _patiently(lambda: staged.rename(live), 'put back', kept)
+        except BaseException:
+            try:
+                _delete(live, staged)
+            except (OSError, ValueError):
+                pass                      # (what stays is in the note)
+            _tidy_note(live)
+            raise
+    logging.getLogger('svc').info('game data: an interrupted update was undone (%s put back)', path.name)
+
+
+def _copy_tree(source, target):
+    """shutil.copytree into a folder that is there, with a refused file raised as it is (copytree collects them)."""
+    for child in source.iterdir():
+        if child.name == MARK:
+            continue                      # the target has its own
+        if child.is_dir():
+            (target / child.name).mkdir(exist_ok=True)
+            _copy_tree(child, target / child.name)
+        else:
+            shutil.copy2(child, target / child.name)
+
+
+def _new_staged(live):
+    """A new folder to build in, in the note before it is there: a later start deletes it if this one ends before it is
+    used. A folder that has the name already is not ECR's, whether or not the note can be put right again: it has no mark.
+    (mkdir, so it takes its parent's permissions: see storage.new_folder.)"""
+    def note(owned):
+        _patiently(lambda: _write_note(live, noted, owned), 'prepared', 'Nothing was changed.')
+    for _ in range(100):
+        staged = live.with_name('.live-' + secrets.token_hex(6))
+        noted, owned = _read_note(live)
+        if staged.name in owned or os.path.lexists(staged):
+            continue
+        note({**owned, staged.name: 'making'})
+        try:
+            staged.mkdir()
+        except FileExistsError:
+            note(owned)
+            continue
+        try:
+            _mark(staged, staged.name)
+        except BaseException:
+            shutil.rmtree(staged, ignore_errors=True)
+            _tidy_note(live)
+            raise
+        return staged
+    raise FileExistsError(f'No free staging folder name in {live.parent}')
+
+
+def _remove(folder):
+    """Delete a folder that is ECR's, its mark last: cut short, what is left still says whose it is."""
+    for child in list(folder.iterdir()):
+        if child.name == MARK:
+            continue
+        if child.is_dir():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+    (folder / MARK).unlink(missing_ok=True)
+    try:
+        folder.rmdir()
+    except OSError:
+        try:
+            _mark(folder, folder.name)
+        except OSError:
+            pass                          # (an empty folder without it is left there)
+        raise
+
+
+def _delete(live, folder):
+    """Delete a folder that is ECR's. The note says so first: cut short, what is left is not to be put back."""
+    noted, owned = _read_note(live)
+    if owned.get(folder.name) != 'deleting':
+        _write_note(live, None if noted == folder.name else noted, {**owned, folder.name: 'deleting'})
+    _remove(folder)
+
+
+def _move_aside(live, what, kept):
+    """Rename live to a new live.previous-*, noted first, and marked so that it can be told from a folder of somebody's
+    that has the name when the rename fails. -> that folder"""
+    noted, owned = _read_note(live)
+    backup = None
+    while backup is None or backup.name in owned or os.path.lexists(backup):
+        backup = live.with_name(f'live.previous-{secrets.token_hex(8)}')
+    if live.is_dir():
+        _patiently(lambda: _mark(live, backup.name), what, kept)
+    _patiently(lambda: _write_note(live, backup.name, {**owned, backup.name: 'kept'}), what, kept)
+    try:
+        _patiently(lambda: live.rename(backup), what, kept)
+    except (OSError, ValueError):
+        try:
+            _write_note(live, noted, owned)
+        except OSError:
+            pass                          # (without the mark nothing is done to it)
+        raise
+    return backup
+
+
+def retire_live(root):
+    """New stock data was installed: take the live folder, made from the old, out of use. It stays aside: the next start
+    puts it back, finds it out of date and replaces it, so it is still there when nothing can be made from the new data,
+    and so is a language reference set by hand. When it cannot be moved it stays in place, which comes to the same."""
+    root = Path(root).resolve()
+    try:
+        with live_lock(root):
+            live = Path(storage.path('gamedata', 'live', root=root, legacy_fallback=False))
+            if os.path.lexists(live):
+                _safe_tree(live, root)
+                _move_aside(live, 'set aside', 'It is checked again at the next start.')
+    except (OSError, ValueError) as error:
+        logging.getLogger('svc').warning('game data: the live folder of the old game data stays until the next start (%s)',
+                                         error)
+
+
+def _clean_up(live, root, stock=None):
+    """Delete what earlier swaps left, once live itself is whole. Nothing here is needed any more, so whatever is in the
+    way only leaves it for the next start."""
+    log = logging.getLogger('svc')
+    try:
+        if not _live_intact(live, stock):
+            log.warning('game data: the live folder is not whole; folders from earlier updates are kept')
+            return
+        before = noted, owned = _read_note(live)
+        owned = dict(owned)
+        for name, state in list(owned.items()):
+            path = live.with_name(name)
+            if not os.path.lexists(path):
+                del owned[name]
+                continue
+            try:
+                ours = _ours(path)
+            except (OSError, ValueError) as error:
+                log.warning('game data: %s is no longer needed but could not be deleted yet (%s)', name, error)
+                continue
+            if not ours:                  # also one that took the name of a folder deleted in part
+                log.info('game data: %s was not made by ECR, so it is left as it is', name)
+                del owned[name]
+                continue
+            if state == 'kept':
+                reference, kind = _reference(path, root)
+                if kind == 'unknown' or kind == 'manual' and reference != _reference(live, root)[0]:
+                    log.warning('game data: %s is kept: its x-master-language-path.txt may have been set by hand and is not '
+                                'the one in use. Delete the folder if it is not needed', name)
+                    continue
+            if state != 'deleting':
+                owned[name] = 'deleting'
+                _write_note(live, None, owned)        # from here on what is left of it is not to be put back
+            try:
+                _safe_tree(path, root)
+                _remove(path)
+                del owned[name]
+            except (OSError, ValueError) as error:
+                log.warning('game data: %s is no longer needed but could not be deleted yet (%s)', name, error)
+        if (None, owned) != before or not owned and os.path.lexists(_swap_note(live)):
+            _write_note(live, None, owned)
+        others = [path.name for path in _set_aside(live) if path.name not in owned]
+        if others:
+            log.info('game data: %s not needed by ECR and not known to be its own, so left as it is; it can be deleted',
+                     ', '.join(others))
+    except (OSError, ValueError) as error:
+        log.warning('game data: folders from earlier updates could not be cleaned up yet (%s)', error)
+
+
+def _replace_directory(staged, live, root, stock=None):
+    """Swap a complete tree, rolling back the previous tree if promotion fails. Nothing is deleted before the new tree is
+    in place. The caller holds live_lock."""
+    kept = 'The game data that was there is unchanged.'
+    _safe_tree(staged, root)
+    _patiently(lambda: _safe_tree(live, root), 'checked', kept)
+    backup = _move_aside(live, 'replaced', kept) if os.path.lexists(live) else None
+    try:
+        _patiently(lambda: staged.rename(live), 'put in place', kept)
+    except (OSError, ValueError):
+        if backup:
+            # Left as it is when this fails too: the note tells the next start to put it back.
+            _patiently(lambda: backup.rename(live), 'put back',
+                       f'It is kept in {backup.name}, and the next start puts it back.')
+        raise
+    _clean_up(live, root, stock)
 
 
 def _recipe_file(root):
@@ -443,11 +854,18 @@ def _load_recipe(root):
         raise ValueError('Unsupported offline MasterData patch recipe version')
     settings = _settings(root)
     recipe['coop_as_solo'] = settings.get('coop_as_solo', True) is not False   # engine/cards.py build_coop_solo
+    rebalance_changes = recipe.get('ecr_rebalancing', {}).get('changes', ())
     _rebalance(recipe, *rebalancing(root))
     edition.call('patch_recipe', recipe)
     from engine import optional_costumes, startup_timing
     with startup_timing.stage('outfit_recipe'):
         optional_costumes.apply_recipe(root, recipe)
+    from engine import costume_poc, kh_buster_sword
+    for pack in costume_poc.WEAPON_PACKS:
+        definition = None if pack == kh_buster_sword.PACK_ID else costume_poc.get_pack(pack)
+        kh_buster_sword.apply_recipe(root, recipe, rebalance_changes, definition=definition)
+    from engine import festival_draw
+    festival_draw.apply_recipe(root, recipe)
     reward_changes.apply_recipe(root, recipe)          # ECR's login bonus and daily/weekly mission rewards
     reunion_towers.apply_recipe(root, recipe)          # the Reunion towers' floors (engine/reunion_towers.py)
     if settings.get('home_banners') is True:                                       # #93: Square's home banners back
@@ -548,6 +966,7 @@ def _add_customizations(tables, recipe, source, add):
     cells of its own."""
     needed = {'m_weapon', 'm_weapon_evolve', 'm_weapon_evolve_effect', 'm_weapon_evolve_weapon_skill', 'm_skill_weapon',
               'm_skill_active', 'm_skill_base', 'm_skill_base_level', 'm_skill_effect_group', 'm_skill_effect'}
+    added_weapons = {row[0] for row in recipe.get('added_rows', {}).get('m_weapon', ())}
     copies = {}                           # a weapon's second C. Ability customization takes +10 more, as the game's own
     for row in source('m_weapon_evolve_effect') if recipe.get('customizations') else ():  # a stock one (Dragoon
         if row[2] == 1:                   # Lance's Spade) counts: ours comes after it
@@ -573,11 +992,13 @@ def _add_customizations(tables, recipe, source, add):
             add('m_weapon_evolve', [evolve, weapon_id, etype, spec['gil'], spec['ingredients']])
             add('m_weapon_evolve_effect', [evolve, evolve, 3, spec['passive']])
             continue
-        rarities = [row for row in source('m_weapon_rarity') if row[1] == weapon_id]
+        # Standalone weapons are registered in the generated tables above.
+        progression = tables.__getitem__ if weapon_id in added_weapons else source
+        rarities = [row for row in progression('m_weapon_rarity') if row[1] == weapon_id]
         if not rarities:
             raise ValueError(f'MasterData is incomplete or incompatible: weapon {weapon_id} has no rarity rows')
         per_overboost = {0: max(rarities, key=lambda row: row[2])[15]}
-        per_overboost.update({row[2]: row[3] for row in source('m_weapon_upgrade_skill')
+        per_overboost.update({row[2]: row[3] for row in progression('m_weapon_upgrade_skill')
                               if row[0] == weapon_id and row[1] == 1})
         steps = sorted(set(per_overboost.values()))
         if len(steps) != len(spec['tiers']):
@@ -606,9 +1027,9 @@ def _add_customizations(tables, recipe, source, add):
             add('m_skill_weapon', weapon_skill)
             add('m_skill_active', active)
             add('m_skill_base', base)
-            for level in source('m_skill_base_level'):
-                if level[0] == stock_base:
-                    add('m_skill_base_level', [new, level[1], new])
+            levels = [row[1] for row in progression('m_skill_base_level') if row[0] == stock_base]
+            for level in levels:
+                add('m_skill_base_level', [new, level, new])
             effects = []
             if spec['keep']:
                 for member in sorted((row for row in tables['m_skill_effect_group'] if row[0] == stock_group),
@@ -764,10 +1185,15 @@ def ensure_live_data(root):
     Stock files must already be ingested and validated. Version conflicts are
     reported before touching any installed live table or catalog.
     """
-    root = Path(root).resolve()
+    with live_lock(root):
+        return _ensure_live_data(Path(root).resolve())
+
+
+def _ensure_live_data(root):
     stock = _safe_path(Path(storage.path('gamedata', 'stock', root=root, legacy_fallback=False)), root)
     live = _safe_path(Path(storage.path('gamedata', 'live', root=root, legacy_fallback=False)), root)
-    _safe_tree(live, root)
+    _recover_live(live, root)
+    _patiently(lambda: _safe_tree(live, root), 'checked', 'Nothing was changed.')
     from engine import startup_timing
     timed = startup_timing.stage
     with timed('recipe'):
@@ -778,12 +1204,15 @@ def ensure_live_data(root):
         inputs = [p for folder in dict.fromkeys((stock, text_stock)) for p in folder.rglob('*') if p.is_file()]
         marker = live / 'x-master-language-path.txt'
         digest = _fingerprint(root, recipe, inputs + ([marker] if marker.is_file() else []))
-        retained = _cached(root, 'live', digest) and _live_intact(live)
+        retained = _cached(root, 'live', digest) and _live_intact(live, stock)
         stage.note(inputs=len(inputs)).outcome('unchanged, kept' if retained else 'changed or unknown')
     if retained:
+        _clean_up(live, root, stock)         # what a program held open last time
         return False
     with timed('validate_or_rebuild') as stage:
         rebuilt = _ensure_live(root, stock, live, recipe, inputs, marker, digest)
+        if not rebuilt:
+            _clean_up(live, root, stock)
         stage.outcome('rebuilt' if rebuilt else 'checked, kept')
     return rebuilt
 
@@ -800,15 +1229,22 @@ def _ensure_live(root, stock, live, recipe, inputs, marker, digest):
         if table not in cache:
             cache[table] = _read_rows(_safe_path(stock / 'tables' / (table + '.enc'), root))
         return cache[table]
+    before = _fingerprint(root, recipe, inputs)
     expected = _expected(recipe, source)
     language_reference = live / 'x-master-language-path.txt'
-    manual = language_reference.is_file() and not _generated_language(live)
+    if not os.path.lexists(live):
+        language_reference = _reference_set_aside(live, root) or language_reference
+    # Read here first: a file held open would hide whose reference it is.
+    for file in (language_reference, language_reference.with_name('served_paths.json')):
+        if file.is_file():
+            _patiently(file.read_bytes, 'read', 'Nothing was changed.')
+    manual = language_reference.is_file() and _reference(language_reference.parent, root)[1] == 'manual'
     text = ({}, {}) if manual else _language(root, recipe, source)  # a reference set by hand is left alone
     if _valid_live(live, catalog, expected, text):
         _remember(root, 'live', digest)
         return False
     live.parent.mkdir(parents=True, exist_ok=True)
-    staged = storage.new_folder(live.parent, '.live-')
+    staged = _new_staged(live)
     try:
         (staged / 'tables').mkdir()
         output_catalog = copy.deepcopy(catalog)
@@ -838,22 +1274,27 @@ def _ensure_live(root, stock, live, recipe, inputs, marker, digest):
         if manual:
             (staged / language_reference.name).write_bytes(language_reference.read_bytes())
         (staged / 'served_paths.json').write_text(json.dumps(served, indent=1) + '\n', encoding='utf-8')
-        _replace_directory(staged, live, root)
+        _replace_directory(staged, live, root, stock)
     finally:
         if staged.exists():
-            _safe_tree(staged, root)
-            shutil.rmtree(staged)
-    _remember(root, 'live', _fingerprint(root, recipe, inputs + ([marker] if marker.is_file() else [])))
+            try:
+                _safe_tree(staged, root)
+                _delete(live, staged)
+            except (OSError, ValueError) as error:         # never instead of what went wrong above
+                logging.getLogger('svc').warning('game data: %s could not be deleted (%s)', staged.name, error)
+        _tidy_note(live)
+    if _fingerprint(root, recipe, inputs) == before:         # else the stock data was replaced meanwhile: checked next time
+        _remember(root, 'live', _fingerprint(root, recipe, inputs + ([marker] if marker.is_file() else [])))
     return True
 
 
 def story_titles(root):
-    """(recipe, {event scene dungeon: its Story copy}) for engine/storyart.py, from the stock tables; ({}, {}) when the
-    recipe has no story titles. The same copies the rebuild gives m_dungeon rows."""
+    """(recipe, {event scene dungeon: its Story copy}) for the startup artwork overlay.
+    The same copies the rebuild gives m_dungeon rows."""
     root = Path(root).resolve()
     recipe = _load_recipe(root)
     if not storytitles.wanted(recipe):
-        return {}, {}
+        return recipe, {}
     stock = _safe_path(Path(storage.path('gamedata', 'stock', root=root, legacy_fallback=False)), root)
     cache = {}
     def source(table):
@@ -863,16 +1304,34 @@ def story_titles(root):
     return recipe, storytitles.dungeon_copies(recipe, source)
 
 
-def _live_intact(live):
-    """Every file the live folder serves is still there with the size it was written with."""
+def _live_intact(live, stock=None, strict=False):
+    """The folder is whole: its catalog is the one its own reference names, and every file it serves is there with the
+    size and the content it was written with (each address ends in its file's digest). stock: also that it serves every
+    table that is not the stock one. strict: an OSError other than a missing file is raised, not taken for damage."""
     try:
         served = json.loads((live / 'served_paths.json').read_text())
         catalog = json.loads((live / 'catalog.json').read_text(encoding='utf-8-sig'))
+        reference = (live / 'x-master-path.txt').read_text(encoding='utf-8').strip()
+        if (served.get(reference) != 'catalog.enc'
+                or reference != '/catalogs/' + _digest((live / 'catalog.enc').read_bytes()) + '.json'
+                or _load_catalog(live / 'catalog.enc') != catalog):
+            return False
         sizes = {f"tables/{entry['table']}.enc": entry['size'] for entry in catalog['tables']}
-        for filename in served.values():
-            path = live / filename
-            if not path.is_file() or (filename in sizes and path.stat().st_size != sizes[filename]):
+        for address, filename in served.items():
+            data = (live / filename).read_bytes()
+            digest = re.fullmatch(r'.*/([A-Z2-7]{52})\.\w+', address)
+            if sizes.get(filename, len(data)) != len(data) or digest and digest[1] != _digest(data):
                 return False
-        return (live / 'x-master-path.txt').is_file()
-    except (OSError, ValueError, TypeError, KeyError):
+        if stock is not None:
+            paths = {entry['path'] for entry in _load_catalog(stock / 'catalog.enc')['tables']}
+            if any(entry['path'] not in paths and entry['path'] not in served for entry in catalog['tables']):
+                return False
+        return True
+    except FileNotFoundError:
+        return False
+    except OSError:
+        if strict:
+            raise
+        return False
+    except (ValueError, TypeError, KeyError, AttributeError):
         return False

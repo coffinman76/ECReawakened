@@ -13,7 +13,7 @@ MAX_CATALOG = 64 * 1024
 SPARE = 256 * 1024 * 1024
 PACK = 'sailor-barret'
 TITLE = 'Sailor Barret'
-PACKS = costume.PACKS
+PACKS = (*costume.PACKS, *costume.WEAPON_PACKS)
 
 def definition(pack=None):
     return costume.get_pack(pack)
@@ -24,6 +24,9 @@ def manifest_path(pack=None):
 
 def claim_message(pack=None):
     own = definition(pack)
+    if own.PACK_ID in costume.WEAPON_PACKS:
+        character = getattr(own, 'CHARACTER_NAME', 'Cloud')
+        return f'{own.TITLE} installed. Start ECR, then exchange one 5-star Weapon Voucher in {character}’s Weapon Exchange.'
     cost = 'once for one 5-star Gear Voucher'
     return own.TITLE + ' installed. Start ECR, then claim it ' + cost + ' in Gear Exchange if the account does not already own it.'
 
@@ -65,8 +68,9 @@ def parse(raw, pack=None, *, single_pack=False):
         for platform, entry in pack['platforms'].items():
             if not isinstance(entry, dict):
                 raise ValueError()
-            manifest = {'format': 2, 'platform': platform, 'costume_id': own.COSTUME,
-                        'base_costume': own.BASE, 'files': entry.get('files')}
+            manifest = {'format': 2, 'platform': platform, 'revision': clean['revision'],
+                        'files': entry.get('files'),
+                        **costume.content_identity(selected)}
             costume._validate_manifest(manifest, pack=own.PACK_ID)
             # Filter extra remote fields, especially hosts, paths and display text.
             clean['platforms'][platform] = {'files': [
@@ -153,12 +157,12 @@ def check(root, server, stop=None, pack=None):
     return pack
 
 
-def _check_indexes(root, needed, stop=None, pack=None):
+def _check_indexes(root, needed, stop=None, pack=None, revision=None):
     def check():
         if stop is not None and stop.is_set():
             raise remote_data.Stopped('Stopped.')
     try:
-        costume.check_indexes(root, needed, check=check, pack=pack)
+        costume.check_indexes(root, needed, check=check, pack=pack, revision=revision)
         problem = costume.stock_problem(root, pack=pack)
         if problem:
             raise ContentError('The installed game data does not support this optional pack. Update ECR/game data first.')
@@ -188,8 +192,8 @@ def install(root, server, needed, stop=None, progress=None, pack=None):
         current = costume.content_state(root, needed, pack=selected)
         if pack['revision'] < current.get('revision', 0):
             raise ContentError('The data server has an older optional-content revision. Ask its owner to update it.')
-        _check_indexes(root, needed, stop, pack=selected)
-        manifest = {'format': 3, 'costume_id': own.COSTUME, 'base_costume': own.BASE,
+        _check_indexes(root, needed, stop, pack=selected, revision=pack['revision'])
+        manifest = {'format': 3, **costume.content_identity(selected),
                     'revision': pack['revision'], 'definition': 1, 'platforms': needed,
                     'files': [row for p in needed for row in pack['platforms'][p]['files']]}
         costume._validate_manifest(manifest, pack=selected)

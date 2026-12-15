@@ -7,19 +7,21 @@ its compressed content hash. A partial cache is never combined with another one.
 from __future__ import annotations
 
 import base64
+import contextlib
 from dataclasses import dataclass
 import gzip
 import hashlib
 import io
 import json
+import logging
 import os
 from pathlib import Path
 import re
-import shutil
+import time
 
 import msgpack
 
-from engine import codec, storage
+from engine import codec, stock_swap, storage
 
 MAX_CATALOG_BYTES = 8 << 20
 MAX_FILE_BYTES = 32 << 20
@@ -379,7 +381,28 @@ def _inspect(candidate, report, pool=None, loose=False):
     return catalogs, jobs, borrowed, loosened
 
 
-def _install(root, catalogs, jobs, report):
+@contextlib.contextmanager
+def _alone(root, report):
+    """masterdata_patches.live_lock, with a report of phase 'waiting' now and then: it may raise to stop the wait. No
+    report is made while the lock is held, as it may wait for a lock of the caller's."""
+    from engine import masterdata_patches
+    until = time.monotonic() + masterdata_patches.LOCK_WAIT
+    while True:
+        lock = masterdata_patches.live_lock(root, min(0.5, masterdata_patches.LOCK_WAIT))
+        try:
+            lock.__enter__()
+            break
+        except masterdata_patches.GameDataBusy:
+            if time.monotonic() >= until:
+                raise
+            report({'phase': 'waiting', 'label': 'Waiting for the game data to be free'})
+    try:
+        yield
+    finally:
+        lock.__exit__(None, None, None)
+
+
+def _install(root, catalogs, jobs, report, before=None):
     assets = _safe(root, 'gameassets')
     relatives = ('masterdata/stock', 'language/stock/language', 'language/stock/language_catalog.enc',
                  'language/stock/language_catalog.json', 'masterdata/catalog-path.txt', 'language/language-path.txt')
@@ -389,8 +412,9 @@ def _install(root, catalogs, jobs, report):
             for item in target.rglob('*'):
                 _safe(root, *item.relative_to(root).parts)
     assets.mkdir(parents=True, exist_ok=True)
-    with storage.staging(assets, '.client-ingest-') as temporary:
-        stage = Path(temporary)
+    folder = storage.new_folder(assets, '.client-ingest-')
+    try:
+        stage = folder / 'gameassets'
         for directory in ('masterdata/stock/tables', 'language/stock/language'):
             (stage / directory).mkdir(parents=True)
         for kind, (raw, parsed, reference) in catalogs.items():
@@ -406,27 +430,12 @@ def _install(root, catalogs, jobs, report):
             directory = 'masterdata/stock/tables' if kind == 'master' else 'language/stock/language'
             (stage / directory / (name + '.enc')).write_bytes(raw)
             report({'phase': 'importing', 'done': done, 'total': len(jobs), 'label': 'Importing existing client tables'})
-        backup = stage / '.previous'
-        backup.mkdir()
-        completed = []
-        try:
-            for number, (relative, target) in enumerate(zip(relatives, targets)):
-                target.parent.mkdir(parents=True, exist_ok=True)
-                previous = backup / str(number)
-                existed = target.exists()
-                if existed:
-                    target.rename(previous)
-                completed.append((target, previous, existed))
-                (stage / relative).rename(target)
-        except BaseException:
-            for target, previous, existed in reversed(completed):
-                if target.is_dir():
-                    shutil.rmtree(target)
-                elif target.exists():
-                    target.unlink()
-                if existed:
-                    previous.rename(target)
-            raise
+        with _alone(root, report):
+            if before:
+                before()
+            stock_swap.install(root, folder, ['gameassets/' + relative for relative in relatives])
+    finally:
+        stock_swap.leave(folder)           # it stays when the old files are still in it: stock_swap.recover
 
 
 def installed_language(root):
@@ -438,10 +447,11 @@ def installed_language(root):
     return 'ja' if reference.startswith('/language_catalogs/ja/') else 'en'
 
 
-def install_folder(root, folder, language='en', progress=None, label='Downloaded game data'):
+def install_folder(root, folder, language='en', progress=None, label='Downloaded game data', before=None):
     """Install one folder laid out like gameassets (masterdata/ and language/ as Reawakened keeps them) on its own,
     with nothing taken from other folders: every file is checked as ensure_client_data checks it, then swapped in,
-    with the previous files put back on failure. Live overrides and accounts are kept. No network requests.
+    with the previous files put back on failure. Live overrides and accounts are kept. No network requests. before():
+    called with the game data locked and nothing changed yet; it may raise, and must not wait for anything.
     -> the result ensure_client_data gives."""
     if language not in ('en', 'ja'):
         raise ValueError('language must be en or ja')
@@ -449,7 +459,7 @@ def install_folder(root, folder, language='en', progress=None, label='Downloaded
     report = progress or (lambda _: None)
     candidate = _Candidate(Path(folder).absolute(), 'stock', label, language)
     catalogs, jobs, _, _ = _inspect(candidate, report)
-    _install(root, catalogs, jobs, report)
+    _install(root, catalogs, jobs, report, before)
     result = {'source': str(candidate.folder), 'label': label, 'tables': len(catalogs['master'][1]['tables']),
               'language_files': len(catalogs['language'][1]['files']), 'imported': True,
               'master_catalog': catalogs['master'][2], 'language_catalog': catalogs['language'][2],
@@ -487,6 +497,13 @@ def ensure_client_data(root, game_folders=(), documents=None, progress=None, che
             candidate.language = language
             candidates.append(candidate)
     rejected, rejected_folders, failures = [], set(), []
+    unsettled = []
+    try:
+        stock_swap.recover(root)           # an install that was cut off
+    except (OSError, ValueError) as error:
+        logging.getLogger('svc').warning('game data: an update that was cut off could not be undone (%s)', error)
+        unsettled = [f'An update that was cut off could not be undone, and the game data from before it is in there: {error}. '
+                     'Close any program using the gameassets folder and try again.']
     pool = None
     for attempt in ('alone', 'pooled', 'loose'):
         failures = []
@@ -527,7 +544,7 @@ def ensure_client_data(root, game_folders=(), documents=None, progress=None, che
                       'loose': {name: str(path) for name, path in loosened.items()}}
             report({'phase': 'complete', **result})
             return result
-    explanation = '\n'.join(failures[-8:])
+    explanation = '\n'.join(failures[-8:] + unsettled)
     raise IncompleteClientData(f"MasterData and {'English' if language == 'en' else 'Japanese'} LocalizeText are incomplete or missing.\n"
                                'Supply a completed player cache with matching catalogs. '
                                'Checked installation gameassets, Documents player folders, and selected client folders. '

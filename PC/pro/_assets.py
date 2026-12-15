@@ -132,14 +132,12 @@ def read_catalog(path):
 
 
 def default_catalog(platform):
-    """The newest gameassets/fileindex/<platform>/<revision>/catalog.pb, if one is kept locally."""
-    found = []
-    for file in (ROOT / 'gameassets' / 'fileindex' / platform).glob('*/catalog.pb'):
-        try:
-            found.append((Catalog(file.read_bytes()).revision, file))
-        except (OSError, ValueError):
-            continue
-    return max(found)[1] if found else None
+    """The list the server in ROOT uses (engine/catalogs.py active), or None when it has none."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from engine import catalogs
+    chosen = catalogs.active(platform, ROOT)[0]
+    return chosen.path if chosen else None
 
 
 # ---- what is already here ----------------------------------------------------------------------------------------
@@ -282,7 +280,10 @@ def main(platform, argv=None):
     parser.add_argument('--verify', action='store_true', help='md5-check files already downloaded')
     args = parser.parse_args(argv)
 
-    catalog_file = args.catalog or default_catalog(platform)
+    try:
+        catalog_file = args.catalog or default_catalog(platform)
+    except ValueError as error:           # it has some, and none can be read
+        raise SystemExit(str(error))
     if not catalog_file:
         raise SystemExit(f'No catalog. Pass --catalog, or keep one at gameassets/fileindex/{platform}/<revision>/catalog.pb.')
     catalog = read_catalog(catalog_file)

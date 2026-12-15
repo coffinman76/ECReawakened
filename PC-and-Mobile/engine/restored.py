@@ -13,10 +13,9 @@ game stores bundles) also gets the CRC the list carries for it (internaltools/ev
 
 At start each list entry with a file there gets that file instead: its size, its checksum, a new object name and
 state 1, on every platform's list that names it (phones list the same movies), and the file goes into the shared store.
-The list's revision goes up whenever the set of files there changes (gameassets/restored-state.json counts the changes),
-so games read the list again: a phone keeps the list it has until the revision passes it. Once files were put back,
-the revision stays raised even after the folder is emptied, so a phone also reads the list again then. Nothing changes
-while there never was a folder.
+Once a catalog has used restored files, gameassets/restored-state.json remembers its last served revision and
+a fingerprint of the finished list. A change gets a newer revision, including removal of the last restored file.
+A client can keep using the same list when the bytes are unchanged. The history is kept separately for each platform.
 
 ECR Android has no folder a player can copy into, so it takes a zip (import_zip, Import restored files on its page):
 its files, loose or under restored/ or gameassets/restored/, go into the folder as the list names them; files in another
@@ -27,13 +26,17 @@ import os
 import shutil
 import time
 import zipfile
+from contextlib import suppress
+from dataclasses import replace
 from pathlib import Path
 
 from engine import files
 
 FOLDER = ('gameassets', 'restored')
 STATE = ('gameassets', 'restored-state.json')
-MAX_STEP = 99                  # changes counted in the revision (rev * 100 + step); more keep the last
+MAX_REVISION = 2 ** 31 - 1       # signed revision field used by the client
+# Highest native revisions shipped for each platform (including Japan) while the old counter was in use.
+_LEGACY_NATIVE_FLOOR = {'steam': 368, 'android': 524, 'ios': 535}
 MAX_ZIP_FILES = 20000
 MAX_ZIP_EXPANDED = 2 * 1024 ** 3
 MARK = {'steam': 'S', 'android': 'A', 'ios': 'I'}
@@ -232,60 +235,168 @@ def restore_catalog(raw, platform, available, root, used, skipped=None):
     return _encode(out), added
 
 
-def revision(rev, step=1):
-    """The list's revision with files put back: above the list's own, and higher with each change of the folder."""
-    return rev * 100 + max(1, min(step, MAX_STEP))
+class RevisionError(RuntimeError):
+    """A catalog revision could not safely be issued."""
 
 
-def _fingerprint(available):
-    digest = hashlib.sha256()
-    for name, path in sorted(available.items()):
-        digest.update(name.encode() + b'\0' + bytes.fromhex(_md5_size(path)[0]))
-    return digest.hexdigest()
+def _invalid_state(path):
+    return RevisionError(f'Asset catalog revision history in "{path}" is invalid. Restore a valid copy and start ECR again.')
 
 
-def _step(root, available):
-    """How many times the folder's files changed (0: never had any). Saved in gameassets/restored-state.json."""
-    path = Path(root).joinpath(*STATE)
+def _read_state(path):
     try:
         state = json.loads(path.read_text(encoding='utf-8'))
-        step, known = int(state.get('step', 0)), state.get('files')
-    except (OSError, ValueError, TypeError, AttributeError):
-        step, known = 0, None
-    now = _fingerprint(available) if available else None
-    if now != known and (available or step):
-        step += 1
+    except FileNotFoundError:
+        return {}
+    except OSError as error:
+        raise RevisionError(f'Could not read asset catalog revision history at "{path}". Close any app using it or '
+                            'wait for it to finish syncing, then start ECR again.') from error
+    except ValueError as error:
+        raise _invalid_state(path) from error
+    if not isinstance(state, dict):
+        raise _invalid_state(path)
+    return state
+
+
+def _write_state(path, contents):
+    part = path.with_name(path.name + '.' + os.urandom(6).hex() + '.part')
+    try:
+        part.write_text(json.dumps(contents, indent=2) + '\n', encoding='utf-8')
+        for delay in (0.1, 0.2, 0.4, None):
+            try:
+                os.replace(part, path)
+                return
+            except PermissionError:
+                if delay is None:
+                    raise
+                time.sleep(delay)
+    except OSError as error:
+        raise RevisionError(f'Could not save asset catalog revision history at "{path}". Close any app using it, '
+                            'let it finish syncing, or check that the folder is writable, then start ECR again.') from error
+    finally:
+        with suppress(OSError):
+            part.unlink(missing_ok=True)
+
+
+def _optional_revision_floors(parent):
+    """Revision history from before the final catalog had its own state, including packs now absent."""
+    floors = {}
+
+    def remember(ident, entry):
+        value = entry.get('revision') if isinstance(entry, dict) else None
+        if type(value) is int and 0 < value <= MAX_REVISION:
+            floors[ident] = max(floors.get(ident, 0), value)
+
+    for path in (*parent.glob('optional-content-revisions*.json'), *parent.glob('optional-*/state.json'),
+                 parent / 'costume-poc/state.json'):
+        state = _read_state(path)
+        if 'revision' in state:      # Standalone weapons have a file per platform.
+            remember(path.stem.rsplit('-', 1)[-1], state)
+        else:
+            for ident, entry in state.items():
+                remember(ident, entry)
+    for path in parent.glob('optional-*/*-revision.json'):
+        remember(path.stem.removesuffix('-revision'), _read_state(path))
+    return floors
+
+
+def track_revisions(registry, root, native_revisions, restored_ids):
+    """Assign revisions to the finished catalogs, after story/shop art and optional packs.
+
+    Start tracking a platform once restored files affect its catalog. Keep tracking it after removal so a client
+    can leave the old list behind. The legacy step is read only on migration and never limits further changes.
+    """
+    from engine.catalogs import CatalogRegistry
+    from engine.costume_poc import content_lock
+    from engine.storyart import _revision_span, _set_revision, revision as story_revision
+
+    path = Path(root).joinpath(*STATE)
+    if not registry.catalogs:
+        return registry
+    if not restored_ids:
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            part = path.with_name(path.name + '.part')
-            part.write_text(json.dumps({'step': step, 'files': now}) + '\n', encoding='utf-8')
-            os.replace(part, path)
-        except OSError:
-            pass
-    return step
+            path.stat()  # Keep permission errors visible even after the last override was removed.
+        except FileNotFoundError:
+            return registry
+    with content_lock(root):
+        state = _read_state(path)
+        saved = state.get('catalogs', {})
+        legacy = state.get('step', 0)
+        if not isinstance(saved, dict) or type(legacy) is not int or legacy < 0:
+            raise _invalid_state(path)
+        updated = dict(saved)
+        catalogs = dict(registry.catalogs)
+        floors = None
+        for ident, catalog in registry.catalogs.items():
+            old = saved.get(ident)
+            if ident not in saved and not (legacy or ident in restored_ids):
+                continue
+            if ident in saved and (not isinstance(old, dict) or type(old.get('revision')) is not int
+                                    or not 0 < old['revision'] <= MAX_REVISION):
+                raise _invalid_state(path)
+            span = _revision_span(catalog.data)
+            start, end = span
+            view = memoryview(catalog.data)
+            digest = hashlib.sha256(view[:start])
+            digest.update(b'\x08\x00')  # Same bytes as setting the protobuf revision to 0.
+            digest.update(view[end:])
+            fingerprint = digest.hexdigest()
+            if old:
+                minimum = old['revision'] + (old.get('fingerprint') != fingerprint)
+            else:
+                if floors is None:
+                    floors = _optional_revision_floors(path.parent)
+                floor = max(catalog.revision, floors.get(ident, 0))
+                if legacy:
+                    # The old state kept the step, not the previously served native revision. Include the
+                    # latest shipped index in case the player re-imported an older one before upgrading.
+                    # Also cover the old story-art multiplier and play copies that raised the cap.
+                    stock = max(native_revisions[ident], _LEGACY_NATIVE_FLOOR.get(catalog.platform, 0))
+                    floor = max(floor, story_revision(stock, 999) * 100 + max(99, legacy))
+                minimum = floor + 1
+            revision = max(catalog.revision, minimum)
+            if not 0 < revision <= MAX_REVISION:
+                raise RevisionError(f'The {catalog.platform} asset catalog has run out of revision numbers. '
+                                    f'Keep "{path}" and contact ECR support.')
+            updated[ident] = {'revision': revision, 'fingerprint': fingerprint}
+            if revision != catalog.revision:
+                changed = replace(catalog, data=_set_revision(catalog.data, revision, span=span), revision=revision)
+                # Only the header changed. Keep the lookups the existing catalog has already built.
+                for key in ('_entries', 'contents', 'sizes', 'local_keys', 'md5_keys'):
+                    if key in catalog.__dict__:
+                        changed.__dict__[key] = catalog.__dict__[key]
+                catalogs[ident] = changed
+        result = CatalogRegistry(catalogs)
+        # Keep the old marker for platforms that may be absent at the first start after the update.
+        contents = {'catalogs': updated}
+        if legacy:
+            contents['step'] = legacy
+        if contents != state:
+            _write_state(path, contents)
+        return result
 
 
 def extend(registry, root, log=None):
-    """The registry with the files in gameassets/restored put back in every list that names them."""
+    """Overlay files in their respective catalogs. The server assigns revisions once all overlays are built."""
     from engine.catalogs import Catalog, CatalogRegistry, inspect_catalog
-    from engine.storyart import _set_revision
+
     available = found(root)
-    step = _step(root, available)
-    if not step:
+    if not available:
         return registry
     used = set(registry.objects)
-    catalogs, named, skipped = {}, set(), set()
+    catalogs, named, skipped = dict(registry.catalogs), set(), set()
     for ident, catalog in registry.catalogs.items():
-        raw, added = restore_catalog(catalog.data, catalog.platform, found(root, catalog.platform), root, used,
-                                     skipped)
-        raw = _set_revision(raw, revision(catalog.revision, step))
-        rev, url, md5s, count, total = inspect_catalog(raw)
-        catalogs[ident] = Catalog(ident, catalog.label, raw, rev, url, md5s, count, total)
+        selected = found(root, catalog.platform)
+        if not selected:
+            continue
+        raw, added = restore_catalog(catalog.data, catalog.platform, selected, root, used, skipped)
+        named.update(n for n in selected if n.encode() in raw)
+        if not added:
+            continue
+        catalogs[ident] = Catalog(ident, catalog.label, raw, *inspect_catalog(raw))
         used |= set(added)
-        if log and added:
+        if log:
             log.info('restored files: %s list, %d entries put back', catalog.platform, len(added))
-    for catalog in catalogs.values():
-        named.update(n for n in available if n.encode() in catalog.data)
     if skipped and log:
         log.warning('restored files: bundles over %d MB not put back: %s', MAX_BUNDLE // 1024 ** 2,
                     ', '.join(sorted(skipped)[:6]) + (' ...' if len(skipped) > 6 else ''))

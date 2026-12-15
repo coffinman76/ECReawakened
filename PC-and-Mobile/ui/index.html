@@ -44,14 +44,19 @@
 </main>
 <dialog id="content-dialog" aria-labelledby="content-title">
   <h2 id="content-title">Optional content</h2>
-  <p>Install the outfits you want, then choose what to equip in the game. Downloads use your configured source.</p>
+  <p>Downloads use your configured source. Equip installed items in the game.</p>
+  <div id="content-tabs" class="content-tabs" role="tablist" aria-label="Content categories">
+    <button id="content-outfits-tab" type="button" role="tab" aria-selected="true" aria-controls="content-outfits">Outfits</button>
+    <button id="content-weapons-tab" type="button" role="tab" aria-selected="false" aria-controls="content-weapons" tabindex="-1">Weapons</button>
+  </div>
   <div id="content-packs">
+    <div id="content-outfits" role="tabpanel" aria-labelledby="content-outfits-tab">
     <section class="content-pack" aria-label="Barret - Sailor Barret">
     <h3>Barret - Sailor Barret</h3>
     <p class="hint">Barret's support and healing outfit for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
     <p id="content-status" class="hint" role="status"></p>
     <div class="content-actions"><button id="content-check" data-action="content_check">Check availability</button><button id="content-install" data-action="content_install">Install</button><button id="content-stop" data-action="content_stop" hidden>Stop</button></div>
-    <p class="hint">Stop the server to install or repair an outfit. Installed outfits stay available; choose which one to equip in the game.</p>
+    <p class="hint">Stop the server to install or repair optional content. Equip installed items in the game.</p>
     </section>
       <section class="content-pack" aria-label="Cloud - Alphreid's Regalia">
       <h3>Cloud - Alphreid's Regalia</h3>
@@ -74,7 +79,7 @@
       <div class="content-actions"><button id="content-matriarch-check" data-action="content_check" data-pack="wall-market-matriarch">Check availability</button><button id="content-matriarch-install" data-action="content_install" data-pack="wall-market-matriarch">Install</button><button id="content-matriarch-stop" data-action="content_stop" hidden>Stop</button></div>
       <p class="hint">Installed outfits stay available; choose which one to equip in the game.</p>
       </section>
-      <section class="content-pack" aria-label="Cloud - Crimson Winged SOLDIER">
+      <section class="content-pack" aria-label="Cloud - Crimson Winged SOLDIER" hidden>
       <h3>Cloud - Crimson Winged SOLDIER</h3>
       <p class="hint">Cloud's winged outfit inspired by Kingdom Hearts, for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
       <p id="content-crimson-status" class="hint" role="status"></p>
@@ -90,7 +95,7 @@
       <p class="hint">Installed outfits stay available; choose which one to equip in the game.</p>
       </section>
 
-      <section class="content-pack" aria-label="Sephiroth (Original) - Embodiment of Darkness">
+      <section class="content-pack" aria-label="Sephiroth (Original) - Embodiment of Darkness" hidden>
       <h3>Sephiroth (Original) - Embodiment of Darkness</h3>
       <p class="hint">Sephiroth (Original)'s Kingdom Hearts outfit for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
       <p id="content-embodiment-status" class="hint" role="status"></p>
@@ -104,20 +109,20 @@
       <div class="content-actions"><button id="content-gilded-rosa-check" data-action="content_check" data-pack="tifa-gilded-rosa-gown">Check availability</button><button id="content-gilded-rosa-install" data-action="content_install" data-pack="tifa-gilded-rosa-gown">Install</button><button id="content-gilded-rosa-stop" data-action="content_stop" hidden>Stop</button></div>
       <p class="hint">Installed outfits stay available; choose which one to equip in the game.</p>
       </section>
-      <section class="content-pack" aria-label="Zack - Seventh High Rebel">
+      <section class="content-pack" aria-label="Zack - Seventh High Rebel" hidden>
       <h3>Zack - Seventh High Rebel</h3>
       <p class="hint">Zack's student outfit for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
       <p id="content-rebel-status" class="hint" role="status"></p>
       <div class="content-actions"><button id="content-rebel-check" data-action="content_check" data-pack="zack-seventh-high-rebel">Check availability</button><button id="content-rebel-install" data-action="content_install" data-pack="zack-seventh-high-rebel">Install</button><button id="content-rebel-stop" data-action="content_stop" hidden>Stop</button></div>
       <p class="hint">Installed outfits stay available; choose which one to equip in the game.</p>
       </section>
-      <section class="content-pack" aria-label="Vincent - Clockwork Gunman">
+      <section class="content-pack" aria-label="Vincent - Clockwork Gunman" hidden>
       <h3>Vincent - Clockwork Gunman</h3>
       <p class="hint">Vincent's Dimos outfit for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
       <p id="content-clockwork-status" class="hint" role="status"></p>
       <div class="content-actions"><button id="content-clockwork-check" data-action="content_check" data-pack="vincent-clockwork-gunman">Check availability</button><button id="content-clockwork-install" data-action="content_install" data-pack="vincent-clockwork-gunman">Install</button><button id="content-clockwork-stop" data-action="content_stop" hidden>Stop</button></div>
       </section>
-      <section class="content-pack" aria-label="Cid - Highwind Legacy">
+      <section class="content-pack" aria-label="Cid - Highwind Legacy" hidden>
       <h3>Cid - Highwind Legacy</h3>
       <p class="hint">Cid's Dragoon outfit for the Global game. Once installed, exchange one standard 5-star Gear Voucher for it, once per account.</p>
       <p id="content-highwind-status" class="hint" role="status"></p>
@@ -159,6 +164,12 @@
       <p id="content-tri-elemental-puppet-status" class="hint" role="status"></p>
       <div class="content-actions"><button id="content-tri-elemental-puppet-check" data-action="content_check" data-pack="cait-sith-tri-elemental-puppet">Check availability</button><button id="content-tri-elemental-puppet-install" data-action="content_install" data-pack="cait-sith-tri-elemental-puppet">Install</button><button id="content-tri-elemental-puppet-stop" data-action="content_stop" hidden>Stop</button></div>
       </section>
+      <section class="content-pack" aria-label="Cait Sith - The Fool's Regalia">
+      <h3>Cait Sith - The Fool's Regalia</h3>
+      <p class="hint">Cait Sith’s Loveless outfit with Ultra Fool’s Prophecy. Exchange one standard 5-star Gear Voucher for it once per account.</p>
+      <p id="content-fools-regalia-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-fools-regalia-check" data-action="content_check" data-pack="cait-sith-fools-regalia">Check availability</button><button id="content-fools-regalia-install" data-action="content_install" data-pack="cait-sith-fools-regalia">Install</button><button id="content-fools-regalia-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
       <section class="content-pack" aria-label="Angeal - SOLDIER 1st Class (White Wing)">
       <h3>Angeal - SOLDIER 1st Class (White Wing)</h3>
       <p class="hint">Angeal’s white-winged outfit for the Global game. Exchange one standard 5-star Gear Voucher for it once per account.</p>
@@ -177,11 +188,89 @@
       <p id="content-covert-operative-attire-status" class="hint" role="status"></p>
       <div class="content-actions"><button id="content-covert-operative-attire-check" data-action="content_check" data-pack="sephiroth-covert-operative-attire">Check availability</button><button id="content-covert-operative-attire-install" data-action="content_install" data-pack="sephiroth-covert-operative-attire">Install</button><button id="content-covert-operative-attire-stop" data-action="content_stop" hidden>Stop</button></div>
       </section>
-      <section class="content-pack" aria-label="Young Sephiroth - YoRHa Type-51 Attire">
+      <section class="content-pack" aria-label="Young Sephiroth - YoRHa Type-51 Attire" hidden>
       <h3>Young Sephiroth - YoRHa Type-51 Attire</h3>
       <p class="hint">Young Sephiroth’s full-length YoRHa outfit for the Global game. Exchange one standard 5-star Gear Voucher for it once per account.</p>
       <p id="content-yorha-type-51-attire-status" class="hint" role="status"></p>
       <div class="content-actions"><button id="content-yorha-type-51-attire-check" data-action="content_check" data-pack="sephiroth-yorha-type-51-attire">Check availability</button><button id="content-yorha-type-51-attire-install" data-action="content_install" data-pack="sephiroth-yorha-type-51-attire">Install</button><button id="content-yorha-type-51-attire-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Vincent - Shinra Executive Attire">
+      <h3>Vincent - Shinra Executive Attire</h3>
+      <p class="hint">Vincent’s Shinra executive coat for the Global game. Exchange one standard 5-star Gear Voucher for it once per account.</p>
+      <p id="content-shinra-executive-attire-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-shinra-executive-attire-check" data-action="content_check" data-pack="vincent-shinra-executive-attire">Check availability</button><button id="content-shinra-executive-attire-install" data-action="content_install" data-pack="vincent-shinra-executive-attire">Install</button><button id="content-shinra-executive-attire-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Sephiroth (Original) - One-Winged Angel">
+      <h3>Sephiroth (Original) - One-Winged Angel</h3>
+      <p class="hint">Sephiroth’s winged outfit for the Global game. Exchange one standard 5-star Gear Voucher for it once per account.</p>
+      <p id="content-one-winged-angel-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-one-winged-angel-check" data-action="content_check" data-pack="sephiroth-one-winged-angel">Check availability</button><button id="content-one-winged-angel-install" data-action="content_install" data-pack="sephiroth-one-winged-angel">Install</button><button id="content-one-winged-angel-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Angeal - Phantom Guardian">
+      <h3>Angeal - Phantom Guardian</h3>
+      <p class="hint">Shadow Angeal's outfit for the Global game. Exchange one standard 5-star Gear Voucher for it once per account.</p>
+      <p id="content-phantom-guardian-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-phantom-guardian-check" data-action="content_check" data-pack="angeal-phantom-guardian">Check availability</button><button id="content-phantom-guardian-install" data-action="content_install" data-pack="angeal-phantom-guardian">Install</button><button id="content-phantom-guardian-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Sephiroth - Phantom Prodigy">
+      <h3>Sephiroth - Phantom Prodigy</h3>
+      <p class="hint">Shadow Sephiroth outfit for the Global game. Exchange one standard 5-star Gear Voucher for it once per account.</p>
+      <p id="content-phantom-prodigy-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-phantom-prodigy-check" data-action="content_check" data-pack="sephiroth-phantom-prodigy">Check availability</button><button id="content-phantom-prodigy-install" data-action="content_install" data-pack="sephiroth-phantom-prodigy">Install</button><button id="content-phantom-prodigy-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Yuffie - WRO Scout Attire" hidden>
+      <h3>Yuffie - WRO Scout Attire</h3>
+      <p class="hint">Yuffie’s Dirge outfit for the Global game. Exchange one standard 5-star Gear Voucher for it once per account.</p>
+      <p id="content-wro-scout-attire-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-wro-scout-attire-check" data-action="content_check" data-pack="yuffie-wro-scout-attire">Check availability</button><button id="content-wro-scout-attire-install" data-action="content_install" data-pack="yuffie-wro-scout-attire">Install</button><button id="content-wro-scout-attire-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Yuffie - Summer Orange">
+      <h3>Yuffie - Summer Orange</h3>
+      <p class="hint">Yuffie's Costa del Sol outfit for the Global game. Exchange one standard 5-star Gear Voucher for it once per account.</p>
+      <p id="content-summer-orange-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-summer-orange-check" data-action="content_check" data-pack="yuffie-summer-orange">Check availability</button><button id="content-summer-orange-install" data-action="content_install" data-pack="yuffie-summer-orange">Install</button><button id="content-summer-orange-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Yuffie - Undercover Operative">
+      <h3>Yuffie - Undercover Operative</h3>
+      <p class="hint">Yuffie's Turk outfit for the Global game. Exchange one standard 5-star Gear Voucher for it once per account.</p>
+      <p id="content-undercover-operative-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-undercover-operative-check" data-action="content_check" data-pack="yuffie-undercover-operative">Check availability</button><button id="content-undercover-operative-install" data-action="content_install" data-pack="yuffie-undercover-operative">Install</button><button id="content-undercover-operative-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Cloud - Ocean Chocobo">
+      <h3>Cloud - Ocean Chocobo</h3>
+      <p class="hint">Cloud's Costa del Sol outfit. Exchange one standard 5-star Gear Voucher for it once per account in the Global game.</p>
+      <p id="content-ocean-chocobo-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-ocean-chocobo-check" data-action="content_check" data-pack="cloud-ocean-chocobo">Check availability</button><button id="content-ocean-chocobo-install" data-action="content_install" data-pack="cloud-ocean-chocobo">Install</button><button id="content-ocean-chocobo-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Zack - Investigation Division Rogue">
+      <h3>Zack - Investigation Division Rogue</h3>
+      <p class="hint">Zack's Reno-inspired suit for the Global game. Exchange one standard 5-star Gear Voucher for it once per account.</p>
+      <p id="content-investigation-division-rogue-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-investigation-division-rogue-check" data-action="content_check" data-pack="zack-investigation-division-rogue">Check availability</button><button id="content-investigation-division-rogue-install" data-action="content_install" data-pack="zack-investigation-division-rogue">Install</button><button id="content-investigation-division-rogue-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Vincent - Corel Outlaw">
+      <h3>Vincent - Corel Outlaw</h3>
+      <p class="hint">Vincent's Dyne outfit for the Global game. Exchange one standard 5-star Gear Voucher for it once per account.</p>
+      <p id="content-corel-outlaw-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-corel-outlaw-check" data-action="content_check" data-pack="vincent-corel-outlaw">Check availability</button><button id="content-corel-outlaw-install" data-action="content_install" data-pack="vincent-corel-outlaw">Install</button><button id="content-corel-outlaw-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Aerith - Floral Delight">
+      <h3>Aerith - Floral Delight</h3>
+      <p class="hint">Aerith's Costa Clothing outfit for the Global game. Exchange one standard 5-star Gear Voucher for it once per account.</p>
+      <p id="content-floral-delight-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-floral-delight-check" data-action="content_check" data-pack="aerith-floral-delight">Check availability</button><button id="content-floral-delight-install" data-action="content_install" data-pack="aerith-floral-delight">Install</button><button id="content-floral-delight-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Aerith - Gilded Honeygirl">
+      <h3>Aerith - Gilded Honeygirl</h3>
+      <p class="hint">Aerith's bee-themed outfit for the Global game. Exchange one standard 5-star Gear Voucher for it once per account.</p>
+      <p id="content-gilded-honeygirl-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-gilded-honeygirl-check" data-action="content_check" data-pack="aerith-gilded-honeygirl">Check availability</button><button id="content-gilded-honeygirl-install" data-action="content_install" data-pack="aerith-gilded-honeygirl">Install</button><button id="content-gilded-honeygirl-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Cid - Enforcer's Tailored Suit">
+      <h3>Cid - Enforcer's Tailored Suit</h3>
+      <p class="hint">Cid's black suit with Ultra Seismic Dive for the Global game. Exchange one standard 5-star Gear Voucher for it once per account.</p>
+      <p id="content-enforcers-tailored-suit-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-enforcers-tailored-suit-check" data-action="content_check" data-pack="cid-enforcers-tailored-suit">Check availability</button><button id="content-enforcers-tailored-suit-install" data-action="content_install" data-pack="cid-enforcers-tailored-suit">Install</button><button id="content-enforcers-tailored-suit-stop" data-action="content_stop" hidden>Stop</button></div>
       </section>
       <section class="content-collection" aria-label="Wall Market collection">
       <h3>Wall Market collection</h3>
@@ -228,6 +317,81 @@
       <p class="hint">Installed outfits stay available; choose which one to equip in the game.</p>
       </section>
       </section>
+    </div>
+    <div id="content-weapons" role="tabpanel" aria-labelledby="content-weapons-tab" hidden>
+      <section class="content-pack" aria-label="Cloud - Bandaged Blade" hidden>
+      <h3>Cloud - Bandaged Blade</h3>
+      <p class="hint">Cloud’s Bandaged Blade with Twilight Braver. Exchange one 5-star Weapon Voucher for each copy in Cloud’s Weapon Exchange.</p>
+      <p id="content-bandaged-blade-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-bandaged-blade-check" data-action="content_check" data-pack="bandaged-blade">Check availability</button><button id="content-bandaged-blade-install" data-action="content_install" data-pack="bandaged-blade">Install</button><button id="content-bandaged-blade-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Cloud - Twin Stinger">
+      <h3>Cloud - Twin Stinger</h3>
+      <p class="hint">Exchange one 5-star Weapon Voucher for each copy in Cloud’s Weapon Exchange.</p>
+      <p id="content-twin-stinger-cloud-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-twin-stinger-cloud-check" data-action="content_check" data-pack="twin-stinger-cloud">Check availability</button><button id="content-twin-stinger-cloud-install" data-action="content_install" data-pack="twin-stinger-cloud">Install</button><button id="content-twin-stinger-cloud-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Zack - Twin Stinger (Z)">
+      <h3>Zack - Twin Stinger (Z)</h3>
+      <p class="hint">Exchange one 5-star Weapon Voucher for each copy in Zack’s Weapon Exchange.</p>
+      <p id="content-twin-stinger-zack-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-twin-stinger-zack-check" data-action="content_check" data-pack="twin-stinger-zack">Check availability</button><button id="content-twin-stinger-zack-install" data-action="content_install" data-pack="twin-stinger-zack">Install</button><button id="content-twin-stinger-zack-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Yuffie - Crescent Sickle">
+      <h3>Yuffie - Crescent Sickle</h3>
+      <p class="hint">Exchange one 5-star Weapon Voucher for each copy in Yuffie’s Weapon Exchange.</p>
+      <p id="content-crescent-sickle-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-crescent-sickle-check" data-action="content_check" data-pack="crescent-sickle">Check availability</button><button id="content-crescent-sickle-install" data-action="content_install" data-pack="crescent-sickle">Install</button><button id="content-crescent-sickle-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Angeal - Excalipoor">
+      <h3>Angeal - Excalipoor</h3>
+      <p class="hint">Exchange one 5-star Weapon Voucher for each copy in Angeal’s Weapon Exchange.</p>
+      <p id="content-excalipoor-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-excalipoor-check" data-action="content_check" data-pack="excalipoor">Check availability</button><button id="content-excalipoor-install" data-action="content_install" data-pack="excalipoor">Install</button><button id="content-excalipoor-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Cait Sith - Resounding Megaphone">
+      <h3>Cait Sith - Resounding Megaphone</h3>
+      <p class="hint">Exchange one 5-star Weapon Voucher for each copy in Cait Sith’s Weapon Exchange.</p>
+      <p id="content-resounding-megaphone-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-resounding-megaphone-check" data-action="content_check" data-pack="resounding-megaphone">Check availability</button><button id="content-resounding-megaphone-install" data-action="content_install" data-pack="resounding-megaphone">Install</button><button id="content-resounding-megaphone-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Cait Sith - Iron Megaphone">
+      <h3>Cait Sith - Iron Megaphone</h3>
+      <p class="hint">Exchange one 5-star Weapon Voucher for each copy in Cait Sith’s Weapon Exchange.</p>
+      <p id="content-iron-megaphone-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-iron-megaphone-check" data-action="content_check" data-pack="iron-megaphone">Check availability</button><button id="content-iron-megaphone-install" data-action="content_install" data-pack="iron-megaphone">Install</button><button id="content-iron-megaphone-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Barret - Sailor's Hook">
+      <h3>Barret - Sailor's Hook</h3>
+      <p class="hint">Exchange one 5-star Weapon Voucher for each copy in Barret’s Weapon Exchange.</p>
+      <p id="content-sailors-hook-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-sailors-hook-check" data-action="content_check" data-pack="sailors-hook">Check availability</button><button id="content-sailors-hook-install" data-action="content_install" data-pack="sailors-hook">Install</button><button id="content-sailors-hook-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Cid - Iwatooshi">
+      <h3>Cid - Iwatooshi</h3>
+      <p class="hint">Exchange one 5-star Weapon Voucher per copy in Cid’s Weapon Exchange.</p>
+      <p id="content-iwatooshi-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-iwatooshi-check" data-action="content_check" data-pack="iwatooshi">Check availability</button><button id="content-iwatooshi-install" data-action="content_install" data-pack="iwatooshi">Install</button><button id="content-iwatooshi-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Vincent - Executive's Shotgun">
+      <h3>Vincent - Executive’s Shotgun</h3>
+      <p class="hint">Exchange one 5-star Weapon Voucher per copy in Vincent’s Weapon Exchange.</p>
+      <p id="content-executives-shotgun-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-executives-shotgun-check" data-action="content_check" data-pack="executives-shotgun">Check availability</button><button id="content-executives-shotgun-install" data-action="content_install" data-pack="executives-shotgun">Install</button><button id="content-executives-shotgun-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Vincent - Wall Market Double-Barrel">
+      <h3>Vincent - Wall Market Double-Barrel</h3>
+      <p class="hint">Exchange one 5-star Weapon Voucher per copy in Vincent’s Weapon Exchange.</p>
+      <p id="content-wall-market-double-barrel-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-wall-market-double-barrel-check" data-action="content_check" data-pack="wall-market-double-barrel">Check availability</button><button id="content-wall-market-double-barrel-install" data-action="content_install" data-pack="wall-market-double-barrel">Install</button><button id="content-wall-market-double-barrel-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+      <section class="content-pack" aria-label="Yuffie - Savage Dagger">
+      <h3>Yuffie - Savage Dagger</h3>
+      <p class="hint">Exchange one 5-star Weapon Voucher per copy in Yuffie’s Weapon Exchange.</p>
+      <p id="content-savage-dagger-status" class="hint" role="status"></p>
+      <div class="content-actions"><button id="content-savage-dagger-check" data-action="content_check" data-pack="savage-dagger">Check availability</button><button id="content-savage-dagger-install" data-action="content_install" data-pack="savage-dagger">Install</button><button id="content-savage-dagger-stop" data-action="content_stop" hidden>Stop</button></div>
+      </section>
+    </div>
   </div>
   <div class="dialog-buttons"><button id="content-close" type="button">Close</button></div>
 </dialog>

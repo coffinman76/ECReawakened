@@ -151,7 +151,7 @@ def cmd_serve(parent_pid=0, bind='0.0.0.0', port=443, system_setup=True):
             s = s.strip()
             if s: logging.getLogger("rules").info(s)
         def flush(self): pass
-    from engine import certs, net
+    from engine import certs, net, restored
     if net.port_taken(port):
         log.error("could not start: something on this PC already answers on 127.0.0.1 port %d (another copy of this "
                   "program, or another local server). Close it, then click Start again.", port)
@@ -231,6 +231,9 @@ def cmd_serve(parent_pid=0, bind='0.0.0.0', port=443, system_setup=True):
         while not stop.is_set() and not os.path.exists(flag):
             if parent.gone(): log.info("the window that started this server is gone; stopping"); break
             time.sleep(0.5)
+    except restored.RevisionError as error:
+        log.error('could not start: %s', error)
+        sys.exit(1)
     except Exception as e:
         log.exception('could not start or run: %s', e)
         raise
@@ -390,18 +393,25 @@ def main():
         folders = [a[index + 1] for index in range(1, len(a) - 1) if a[index] == '--game']
         return cmd_prepare_client_data(folders, option('--documents', None))
     if a[0] == 'ingest-folder':
-        from engine.catalogs import ingest
+        from engine.catalogs import UNREADABLE, ingest
         from pathlib import Path
-        imported = []
+        imported, notes = [], []
         for platform in ('steam', 'android', 'ios'):
             folder = Path(HOME) / 'gameassets' / 'fileindex' / 'ingest' / platform
             for file in sorted(folder.glob('*')):
                 if file.is_file() and (file.name == 'octocacheevai' or file.suffix.lower() == '.pb'):
-                    result = ingest(platform, file, HOME, skip_unchanged=True)
-                    if not result.get('unchanged'):
+                    try:
+                        result = ingest(platform, file, HOME, skip_unchanged=True)
+                    except UNREADABLE as error:       # this file only
+                        notes.append(f'{file}: {error}')
+                        continue
+                    if result.get('used') is False and not result.get('unchanged'):
+                        notes.append(f'{file}: {platform} r{result["revision"]} is kept but not used, as another list '
+                                     'comes first (logs/server.log says why)')
+                    elif not result.get('unchanged'):
                         imported.append(result)
-        notes = []
-        return out(ok=True, imported=imported + installed_index(notes), notes=notes)
+        own = []
+        return out(ok=True, imported=imported + installed_index(own), notes=notes + own)
     if a[0] == 'fetch-client-data':
         return out(ok=False, error='MasterData and LocalizeText CDN downloading has been removed. '
                    'Use prepare-client-data to find complete files from your existing installation.')

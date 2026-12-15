@@ -249,9 +249,38 @@ for (const button of document.querySelectorAll('[data-action]')) {
   });
 }
 const contentBusyStop = busyStop('content-busy-stop', () => act('content_stop'));
+const contentTabs = [...$('content-tabs').querySelectorAll('[role="tab"]')];
+function selectContentTab(selected) {
+  for (const tab of contentTabs) {
+    const active = tab === selected;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    $(tab.getAttribute('aria-controls')).hidden = !active;
+  }
+  $('content-packs').scrollTop = 0;
+}
+for (const tab of contentTabs) {
+  tab.addEventListener('click', () => selectContentTab(tab));
+  tab.addEventListener('keydown', event => {
+    const index = contentTabs.indexOf(tab);
+    let next;
+    switch (event.key) {
+      case 'ArrowLeft': next = (index + contentTabs.length - 1) % contentTabs.length; break;
+      case 'ArrowRight': next = (index + 1) % contentTabs.length; break;
+      case 'Home': next = 0; break;
+      case 'End': next = contentTabs.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    selectContentTab(contentTabs[next]);
+    contentTabs[next].focus();
+  });
+}
 $('content-open').addEventListener('click', () => {
-  if (!pageLocked && !operating && !state?.busy && state?.optional_content?.supported)
+  if (!pageLocked && !operating && !state?.busy && state?.optional_content?.supported) {
     $('content-dialog').showModal();
+    contentTabs.find(tab => tab.getAttribute('aria-selected') === 'true').focus();
+  }
 });
 $('content-close').addEventListener('click', () => $('content-dialog').close());
 extensions.push((current, busy) => {
@@ -266,7 +295,7 @@ extensions.push((current, busy) => {
   const locked = busy || current.running || other || job.running || !current.client_data?.ready;
   $('content-open').disabled = busy || other || Boolean(job.running);
   const packs = new Map((content.packs || [content]).map(pack => [pack.id || 'sailor-barret', pack]));
-  for (const [id, prefix] of [['sailor-barret', 'content'], ['alphreids-regalia', 'content-alphreid'], ['seventh-infantry-disguise', 'content-infantry'], ['wall-market-matriarch', 'content-matriarch'], ['crimson-winged-soldier', 'content-crimson'], ['lucia-academy', 'content-academy'], ['embodiment-of-darkness', 'content-embodiment'], ['wall-market-modest-dress', 'content-modest'], ['wall-market-charming-dress', 'content-charming'], ['wall-market-agile-dress', 'content-agile'], ['wall-market-alluring-dress', 'content-alluring'], ['wall-market-minimalist-dress', 'content-minimalist'], ['wall-market-opulent-dress', 'content-opulent'], ['tifa-gilded-rosa-gown', 'content-gilded-rosa'], ['zack-seventh-high-rebel', 'content-rebel'], ['vincent-clockwork-gunman', 'content-clockwork'], ['cid-highwind-legacy', 'content-highwind'], ['cloud-seventh-infantry-captain', 'content-infantry-captain'], ['tifa-seventh-infantry-trooper', 'content-infantry-trooper'], ['aerith-seventh-infantry-medic', 'content-infantry-medic'], ['matt-tactical-operator-armor', 'content-tactical-operator'], ['glenn-galactic-savior-armor', 'content-galactic-savior'], ['cait-sith-tri-elemental-puppet', 'content-tri-elemental-puppet'], ['angeal-soldier-first-class-white-wing', 'content-angeal-white-wing'], ['yuffie-crimson-shadow-shinobi', 'content-crimson-shadow-shinobi'], ['sephiroth-covert-operative-attire', 'content-covert-operative-attire'], ['sephiroth-yorha-type-51-attire', 'content-yorha-type-51-attire']]) {
+  for (const [id, prefix] of [['sailor-barret', 'content'], ['alphreids-regalia', 'content-alphreid'], ['seventh-infantry-disguise', 'content-infantry'], ['wall-market-matriarch', 'content-matriarch'], ['crimson-winged-soldier', 'content-crimson'], ['lucia-academy', 'content-academy'], ['embodiment-of-darkness', 'content-embodiment'], ['wall-market-modest-dress', 'content-modest'], ['wall-market-charming-dress', 'content-charming'], ['wall-market-agile-dress', 'content-agile'], ['wall-market-alluring-dress', 'content-alluring'], ['wall-market-minimalist-dress', 'content-minimalist'], ['wall-market-opulent-dress', 'content-opulent'], ['tifa-gilded-rosa-gown', 'content-gilded-rosa'], ['zack-seventh-high-rebel', 'content-rebel'], ['vincent-clockwork-gunman', 'content-clockwork'], ['cid-highwind-legacy', 'content-highwind'], ['cloud-seventh-infantry-captain', 'content-infantry-captain'], ['tifa-seventh-infantry-trooper', 'content-infantry-trooper'], ['aerith-seventh-infantry-medic', 'content-infantry-medic'], ['matt-tactical-operator-armor', 'content-tactical-operator'], ['glenn-galactic-savior-armor', 'content-galactic-savior'], ['cait-sith-tri-elemental-puppet', 'content-tri-elemental-puppet'], ['cait-sith-fools-regalia', 'content-fools-regalia'], ['angeal-soldier-first-class-white-wing', 'content-angeal-white-wing'], ['yuffie-crimson-shadow-shinobi', 'content-crimson-shadow-shinobi'], ['sephiroth-covert-operative-attire', 'content-covert-operative-attire'], ['sephiroth-yorha-type-51-attire', 'content-yorha-type-51-attire'], ['vincent-shinra-executive-attire', 'content-shinra-executive-attire'], ['sephiroth-one-winged-angel', 'content-one-winged-angel'], ['angeal-phantom-guardian', 'content-phantom-guardian'], ['sephiroth-phantom-prodigy', 'content-phantom-prodigy'], ['yuffie-wro-scout-attire', 'content-wro-scout-attire'], ['yuffie-summer-orange', 'content-summer-orange'], ['yuffie-undercover-operative', 'content-undercover-operative'], ['cloud-ocean-chocobo', 'content-ocean-chocobo'], ['zack-investigation-division-rogue', 'content-investigation-division-rogue'], ['vincent-corel-outlaw', 'content-corel-outlaw'], ['aerith-floral-delight', 'content-floral-delight'], ['aerith-gilded-honeygirl', 'content-gilded-honeygirl'], ['cid-enforcers-tailored-suit', 'content-enforcers-tailored-suit'], ['bandaged-blade', 'content-bandaged-blade'], ['twin-stinger-cloud', 'content-twin-stinger-cloud'], ['twin-stinger-zack', 'content-twin-stinger-zack'], ['crescent-sickle', 'content-crescent-sickle'], ['excalipoor', 'content-excalipoor'], ['resounding-megaphone', 'content-resounding-megaphone'], ['iron-megaphone', 'content-iron-megaphone'], ['sailors-hook', 'content-sailors-hook'], ['iwatooshi', 'content-iwatooshi'], ['executives-shotgun', 'content-executives-shotgun'], ['wall-market-double-barrel', 'content-wall-market-double-barrel'], ['savage-dagger', 'content-savage-dagger']]) {
     const pack = packs.get(id) || {};
     const ownJob = Boolean(job.running && (job.pack || 'sailor-barret') === id);
     $(prefix + '-check').disabled = locked;

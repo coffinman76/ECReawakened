@@ -1,10 +1,13 @@
-"""Files the Story screen's Crossover Stories and Event Stories titles need (engine/storytitles.py), made at start from
-the player's own copies of the game's files and added to the asset lists this server hands out.
+"""Story screen and Daily Shop artwork, made at start from the player's own copies of the game's files and
+added to the asset lists this server hands out.
 
 Every file here is a copy of one the game already has, changed in place without moving a byte:
 - each title's logo (sprites/story/logo/<lang>/img_thumb_story_logo_00N.a): a copy of the DIRGE of CERBERUS logo with
   the picture swapped for ours (engine/data/storyart/, made by tools/storyart/), already in the texture format of the
   file it replaces (DXT5 on PC, ASTC 6x6 on phones), so no encoder runs here.
+- Daily Shop cards use blank native templates and voucher artwork from engine/data/shopart.
+  The shipped templates contain the Unity layout without the original shop textures, so the cards
+  can be made even on a new installation.
 - each title's look (data/story/title/<lang>/dat_ui_asset_story_title0N.a): a copy of DIRGE's with its background
   movie set to the recipe's and its logo pointing at our logo file.
 - the Story copy of every event scene dungeon the titles play (data/dungeon/dat_asset_dungeon_<id - 200000>.a and its
@@ -26,12 +29,16 @@ import lz4.block
 
 from engine import edition, files
 
-VERSION = 1                      # raise when the art or the copies change, so games read the lists again
+VERSION = 2                      # raise when the art or the copies change, so games read the lists again
 DATA = Path(__file__).parent / 'data' / 'storyart'
 TEMPLATE = 6                     # DIRGE of CERBERUS
 LANGS = ('en', 'ja')
 LOGO = 'sprites/story/logo/{lang}/img_thumb_story_logo_{n:03d}.a'
 TITLE = 'data/story/title/{lang}/dat_ui_asset_story_title{n:02d}.a'
+SHOP_TEMPLATE = 101007002  # Daily Pack I, the visible Gil listing
+SHOP_THUMBNAIL = 'sprites/shopitem/{lang}/img_thumb_shopitem_{n}_{lang}.a'
+SHOP_DETAIL = 'sprites/shopitem/{lang}/img_thumb_shopitem_detail_{n}_{lang}.a'
+SHOP_RECORD = 'data/shop/ui/{lang}/dat_ui_asset_shop_item_thumbnail{n}.a'
 DUNGEON = 'data/dungeon/dat_asset_dungeon_{id}.a'
 DUNGEON_LIST = 'data/dungeonassetlist/{lang}/dat_asset_list_dungeon_{id}.a'
 TEXTURE = {'steam': 'dxt5', 'android': 'astc6x6', 'ios': 'astc6x6'}
@@ -213,6 +220,30 @@ def title(plain, number, lang, movie):
                         (movies[0], movie.encode())])
 
 
+def _shop_template(platform, template):
+    path = Path(template)
+    return (_art_folder('shopart') / 'templates' / platform / path.parent.name / (path.name + '.template')).read_bytes()
+
+
+def _shop_picture(plain, name, template, art, variant, platform):
+    if platform == 'steam':
+        fmt = 'rgba32' if variant == 'thumbnail' else 'dxt5'
+    else:
+        fmt = 'astc6x6'
+    picture = (_art_folder('shopart') / f'{art}-{variant}.{fmt}').read_bytes()
+    return copy(plain, [
+        (_cab_of(plain).encode(), cab(name).encode()),
+        (Path(template).stem.encode(), Path(name).stem.encode()),
+    ], {'.resS': picture})
+
+
+def _shop_record(plain, name, template, pictures):
+    swaps = [(_cab_of(plain).encode(), cab(name).encode()),
+             (Path(template).stem.encode(), Path(name).stem.encode())]
+    swaps.extend((previous.encode(), cab(sprite).encode()) for sprite, previous in pictures)
+    return copy(plain, swaps)
+
+
 def _logo_cab(b, plain):
     """The CAB hex of the logo bundle the title points at (its one external file)."""
     own = _cab_of(plain)[4:].encode()
@@ -337,8 +368,8 @@ def _entries(raw, names):
     return out, top
 
 
-def _set_revision(raw, rev):
-    """The list with its revision (top-level field 1) set to rev; everything else byte for byte."""
+def _revision_span(raw):
+    """Byte offsets of the single top-level revision field, including its tag."""
     hits, i = [], 0
     while i < len(raw):
         at = i; key, i = _varint(raw, i); f, w = key >> 3, key & 7
@@ -352,8 +383,14 @@ def _set_revision(raw, rev):
             i += 8 if w == 1 else 4
     if len(hits) != 1:
         raise ValueError(f'list has {len(hits)} revision fields')
-    at, end = hits[0]
-    return raw[:at] + b'\x08' + _enc(rev) + raw[end:]
+    return hits[0]
+
+
+def _set_revision(raw, rev, *, span=None):
+    """The list with its revision (top-level field 1) set to rev; everything else byte for byte."""
+    at, end = _revision_span(raw) if span is None else span
+    view = memoryview(raw)
+    return b''.join((view[:at], b'\x08', _enc(rev), view[end:]))
 
 
 def revision(base, added):
@@ -364,6 +401,17 @@ def revision(base, added):
 def plan(recipe, copies):
     """[(new name, template name, kind, args)] for one language set, before the PC's files are looked at."""
     jobs = []
+    # Make the shop records after the two sprites they reference.
+    for offer in recipe.get('shop_item_additions', ()):
+        if 'art' not in offer:
+            continue
+        number = offer['shop_item']
+        for lang in LANGS:
+            for fmt, variant in ((SHOP_THUMBNAIL, 'thumbnail'), (SHOP_DETAIL, 'detail')):
+                jobs.append((fmt.format(lang=lang, n=number), fmt.format(lang=lang, n=SHOP_TEMPLATE),
+                             'shop_picture', (offer['art'], variant)))
+            jobs.append((SHOP_RECORD.format(lang=lang, n=number), SHOP_RECORD.format(lang=lang, n=SHOP_TEMPLATE),
+                         'shop_record', (lang, number)))
     for number, art in sorted((int(k), v) for k, v in recipe.get('story_titles', {}).get('art', {}).items()):
         for lang in LANGS:
             jobs.append((LOGO.format(lang=lang, n=number), LOGO.format(lang=lang, n=TEMPLATE), 'logo', (number, lang, art)))
@@ -376,11 +424,36 @@ def plan(recipe, copies):
     return jobs
 
 
-def _art_folder():
-    """engine/data/storyart in the data folder when it has one (the Android app unpacks engine/data there: its code
-    ships compiled, without the data beside it), else beside this file."""
-    unpacked = Path(files.HOME) / 'engine' / 'data' / 'storyart'
-    return unpacked if unpacked.is_dir() else DATA
+def inputs(registry, recipe, copies):
+    """{(platform, revision, md5, object)} of the game files extend() makes the Story screen's files from (the logo,
+    title and dungeon files it copies), for every list of the registry: one for each name a list gives that content,
+    so a file whose MD5 another name or another platform's list shares keeps each of its names. extend's read finds
+    them by MD5 in the store, by MD5 or by object name in the older per-platform folders (engine/files.py
+    find_blob), or fetches them at start; an install that deletes its downloaded files keeps these, so what was made
+    before can be made again with no asset server to ask. The Daily Shop pictures are made from files shipped with
+    the app, so they have none here. A list that cannot be read is raised, never taken for one without them."""
+    if not (recipe.get('story_titles') or any(row.get('art') for row in recipe.get('shop_item_additions', ()))):
+        return frozenset()
+    jobs = [job for job in plan(recipe, copies) if job[2] not in ('shop_picture', 'shop_record')]
+    found = set()
+    for catalog in registry.catalogs.values():
+        entries, _ = _entries(catalog.data, {job[1] for job in jobs})
+        needed = set()
+        for _, template, _, _ in jobs:
+            if template in entries:
+                fields = {field: value for field, _, value in entries[template][1]}
+                needed.add(fields[10].decode().lower())
+                found.add((catalog.platform, catalog.revision, fields[10].decode().lower(), fields[11].decode()))
+        for obj, md5 in catalog.md5s.items():              # the other names the list gives the same contents
+            if md5.lower() in needed:
+                found.add((catalog.platform, catalog.revision, md5.lower(), obj))
+    return frozenset(found)
+
+
+def _art_folder(folder='storyart'):
+    """Look in the Android app's unpacked data first, then beside the engine."""
+    unpacked = Path(files.HOME) / 'engine' / 'data' / folder
+    return unpacked if unpacked.is_dir() else DATA.parent / folder
 
 
 def picture(art, platform):
@@ -396,7 +469,7 @@ def extend_catalog(catalog, recipe, copies, read, used_objects, log=None):
     entries, top_id = _entries(catalog.data, {n for job in jobs for n in job[:2]})
     next_id = top_id + 1
     made, missing, failed, objects, adds, keys = {}, [], [], {}, [], {}
-    by_name = {}
+    by_name, shop_cabs = {}, {}
     for name, template, kind, args in jobs:
         if name in entries:
             raise ValueError(f'{catalog.platform}: {name} is already in the list')
@@ -404,12 +477,27 @@ def extend_catalog(catalog, recipe, copies, read, used_objects, log=None):
             continue                                     # a language this platform doesn't have (phones: en only)
         f, item = entries[template]
         fields = {ff: x for ff, _, x in item}
-        stored = read(fields[11].decode(), fields[10].decode())
-        if stored is None:
-            missing.append(template); continue
-        source = unwrap(stored, template)
+        dependencies = {}
         try:
-            if kind == 'logo':
+            stored = (_shop_template(catalog.platform, template) if kind in ('shop_picture', 'shop_record')
+                      else read(fields[11].decode(), fields[10].decode()))
+            if stored is None:
+                missing.append(template)
+                continue
+            source = unwrap(stored, template)
+            if kind == 'shop_picture':
+                plain = _shop_picture(source, name, template, *args, catalog.platform)
+                shop_cabs[name] = (_cab_of(source), fields[1])
+            elif kind == 'shop_record':
+                lang, number = args
+                pictures = [fmt.format(lang=lang, n=number) for fmt in (SHOP_THUMBNAIL, SHOP_DETAIL)]
+                if any(sprite not in shop_cabs for sprite in pictures):
+                    continue
+                dependencies = {shop_cabs[sprite][1]: by_name[sprite] for sprite in pictures}
+                if {x for k, _, x in item if k == 8} != dependencies.keys():
+                    raise ValueError('shop record has unexpected sprite dependencies')
+                plain = _shop_record(source, name, template, [(sprite, shop_cabs[sprite][0]) for sprite in pictures])
+            elif kind == 'logo':
                 number, lang, art = args
                 plain = logo(source, number, lang, picture(art, catalog.platform))
             elif kind == 'title':
@@ -423,7 +511,7 @@ def extend_catalog(catalog, recipe, copies, read, used_objects, log=None):
                 if DUNGEON.format(id=args[1]) not in by_name:
                     continue
                 plain = dungeon_list(source, *args)
-        except ValueError as error:
+        except (OSError, ValueError) as error:
             failed.append(f'{template}: {error}'); continue
         data = wrap(plain, name, stored[0])
         md5 = hashlib.md5(data).hexdigest()
@@ -434,8 +522,11 @@ def extend_catalog(catalog, recipe, copies, read, used_objects, log=None):
         out = []
         for ff, ww, x in item:
             x = {1: new_id, 3: name.encode(), 4: len(data), 5: crc(plain), 10: md5.encode(), 11: obj.encode()}.get(ff, x)
-            if ff == 8 and kind == 'title':
-                x = by_name[LOGO.format(lang=args[1], n=args[0])]
+            if ff == 8:
+                if kind == 'title':
+                    x = by_name[LOGO.format(lang=args[1], n=args[0])]
+                elif dependencies:
+                    x = dependencies[x]
             out.append((ff, ww, x))
         by_name[name] = new_id
         adds.append((f, 2, _encode(out)))
@@ -448,14 +539,14 @@ def extend_catalog(catalog, recipe, copies, read, used_objects, log=None):
             adds = [a for a in adds if {ff: x for ff, _, x in _frames(a[2])}.get(1) != drop]
             objects.pop(made.pop(name), None); missing.append(f'{name} (no dungeon list)')
     if missing:
-        say('story titles: %s lacks %d files, left out: %s', catalog.platform, len(missing), ', '.join(missing[:6])
+        say('story/shop artwork: %s lacks %d files, left out: %s', catalog.platform, len(missing), ', '.join(missing[:6])
             + (' ...' if len(missing) > 6 else ''))
     for line in failed:
-        (log.error if log else say)('story titles: %s %s', catalog.platform, line)
+        (log.error if log else say)('story/shop artwork: %s %s', catalog.platform, line)
     if not adds:
         return None, {}, {}
-    titles_made = sorted(n for n in by_name if n.startswith('data/story/title/'))
-    say('story titles: %s list +%d files (%s)', catalog.platform, len(adds), ', '.join(titles_made) or 'no title art')
+    records = sorted(n for n in by_name if n.startswith(('data/story/title/', 'data/shop/ui/')))
+    say('story/shop artwork: %s list +%d files (%s)', catalog.platform, len(adds), ', '.join(records) or 'no UI records')
     rev = revision(catalog.revision, len(adds))
     return _set_revision(catalog.data, rev) + _encode(adds), objects, {o: keys[o] for o in objects}
 
@@ -463,7 +554,7 @@ def extend_catalog(catalog, recipe, copies, read, used_objects, log=None):
 def extend(registry, root, recipe, copies, log=None):
     """The registry with every platform's list extended and the new objects saved in the shared store."""
     from engine.catalogs import Catalog, CatalogRegistry
-    if not recipe.get('story_titles'):
+    if not (recipe.get('story_titles') or any(row.get('art') for row in recipe.get('shop_item_additions', ()))):
         return registry
     steam = [c for c in registry.catalogs.values() if c.platform == 'steam']
     used = set(registry.objects)
@@ -478,7 +569,7 @@ def extend(registry, root, recipe, copies, log=None):
             raw, objects, keys = extend_catalog(catalog, recipe, copies, read, used, log)
         except (ValueError, OSError) as error:
             if log:
-                log.error('story titles: %s list left as it was (%r)', catalog.platform, error)
+                log.error('story/shop artwork: %s list left as it was (%r)', catalog.platform, error)
             raw, objects, keys = None, {}, {}
         if raw is None:
             catalogs[ident] = catalog; continue

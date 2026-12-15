@@ -7,8 +7,12 @@ from __future__ import annotations
 
 import json
 import hashlib
+import logging
 import os
 import re
+import secrets
+import stat
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
@@ -16,6 +20,54 @@ from functools import lru_cache
 import threading
 
 MAX_CATALOG_SIZE = 64 * 1024 * 1024
+
+# Lists ECR made itself. The server adds files to the game's asset list and gives the result a higher number; the game
+# saves what it is sent (octocacheevai), and that copy can come back here as if it were a new list. 12-09: a player's
+# r1366413, r366 with ECR's files, was used over r368 from then on and asked the data server for files only r366 names.
+#
+# What says where a list comes from:
+# - The record of what this install served (SERVED): a list with the number and the records of one of those is that one.
+#   This is proof, and not even the data server's word stands against it, unless its list has another download address:
+#   ECR and the game never change that, so it is the publisher's correction.
+# - The data server, whose lists are noted as they are installed (ORIGIN).
+#   Both are kept as empty files whose names say it all. Nobody has to read them, so a program that has one open (a virus
+#   scanner, OneDrive) hides nothing, none can be half written, and a note about one list is never taken for another's.
+# - ECR's files. Each one ECR adds or puts back is named after its own MD5: two letters for the kind (S, A, I or X for
+#   the platform, then R for storyart or V for restored; CP outfits; KW weapons) and four digits of the MD5, the first
+#   four unless that name was taken, then the four from the next one on. One such file is enough to set a list aside
+#   that only a player's folder vouches for. It is not proof: about one list in a thousand would have one by chance, so
+#   the data server may have one (FILES_BY_CHANCE), not several.
+# - Its number, when that is one only ECR gives (ECR_REVISION; the last ones the publisher made are Steam 368, Android
+#   493 or 524 and iOS 492 or 535). Only a guess: such a list can be installed, but is used when there is no other.
+# Anything else is taken for the game's own, also when it holds just what an older one does: a later list may go back.
+ECR_OBJECT = re.compile(r'(?:[SAIX][RV]|CP|KW)([0-9a-f]{4})')
+ECR_DIGITS = range(29)             # where in the MD5 the digits may start (storyart, restored, costume_poc, kh_buster_sword)
+FILES_BY_CHANCE = 1
+ECR_REVISION = 10000
+SERVED = 'served-lists'            # gameassets/: <platform id>/<number>/<digest of the records>, and the same with the
+                                   # digest of the download address after it, for each list ECR served with changes
+ORIGIN = 'origin-'                 # beside a catalog.pb: origin-<SHA-256, shortened> of a list the data server gave
+LOCK = 'fileindex.lock'            # gameassets/: held while a list is compared and installed
+LOCK_WAIT = 30
+UNREADABLE = (OSError, ValueError, IndexError, KeyError, TypeError, AttributeError)
+
+
+class ListRefused(ValueError):
+    """A list that is not installed, because of where it comes from or what it would replace."""
+
+
+class ListUnusable(ValueError):
+    """Every list a platform has could not be read."""
+
+
+def ecr_files(md5s):
+    """The objects in {object: md5} that ECR added (see above)."""
+    out = []
+    for obj, md5 in md5s.items():
+        match = ECR_OBJECT.fullmatch(obj)
+        if match and any(md5.startswith(match[1], k) for k in ECR_DIGITS):
+            out.append(obj)
+    return out
 
 
 def _varint(data: bytes, offset: int):
@@ -86,6 +138,17 @@ def replace_url_format(payload: bytes, new_url: str):
     return bytes(result)
 
 
+PACKED = (7, 8)                    # a record's tags and dependencies: numbers, written together or one by one
+
+
+def _packed(raw):
+    out, at = [], 0
+    while at < len(raw):
+        one, at = _varint(raw, at)
+        out.append(one)
+    return out
+
+
 def inspect_catalog(payload: bytes):
     revision = None
     url = None
@@ -98,11 +161,17 @@ def inspect_catalog(payload: bytes):
         elif f == 5 and wire == 2:
             url = val.decode('utf8')
         elif f in (2, 4) and wire == 2:
-            item = {k:v for k, _wire, v, _raw in fields(val)}
+            item = {}
+            for k, kind, v, _raw in fields(val):
+                item[k] = v
+                if kind == 2 and k in PACKED:
+                    _packed(v)
             if item.get(9) == 4:  # DELETE state
                 continue
             name, md5 = item.get(11), item.get(10)
             if name is not None and md5 is not None:
+                if not isinstance(name, bytes) or not isinstance(md5, bytes) or not isinstance(item.get(4, 0), int):
+                    raise ValueError('Octo record has a field of the wrong type')
                 key = name.decode('ascii')
                 digest = md5.decode('ascii').lower()
                 if key in md5s and md5s[key] != digest:
@@ -149,6 +218,35 @@ class Catalog:
 
     def entries(self):
         return self._entries
+
+    @property
+    def ecr_files(self):
+        """The files in this list that ECR added."""
+        return _built(self, 'ecr_files', lambda: ecr_files(self.md5s))
+
+    @property
+    def records(self):
+        """A digest of every record in use: two lists share it only when they differ in nothing but their number, address,
+        deleted records and the way they were written. (The game writes the list it was sent its own way.)"""
+        return _built(self, 'records', self._records)
+
+    def _records(self):
+        rows = []
+        for field, wire, value, _ in fields(self.data):
+            if field == 3:
+                rows.append(repr((field, value)))
+            elif field in (2, 4) and wire == 2:
+                items = []
+                for number, kind, item, _ in fields(value):
+                    if kind == 2 and number in PACKED:
+                        items += [(number, one) for one in _packed(item)]
+                    elif kind != 0 or item:                    # zero is what leaving it out means
+                        items.append((number, item))
+                if (9, 4) not in items:
+                    items.sort(key=lambda item: item[0])
+                    rows.append(repr((field, items)))
+        rows.sort()
+        return hashlib.sha256('\n'.join(rows).encode()).hexdigest()
 
     # The lists below are worked out from the whole asset list the first time they are asked for, which takes
     # seconds on a phone. Each is made once: a call asking while another makes it waits for that one (_built).
@@ -220,6 +318,9 @@ class Catalog:
 class CatalogRegistry:
     def __init__(self, catalogs: dict[str, Catalog]):
         self.catalogs = catalogs
+        self.ignored = []              # (Installed, why): newer lists passed over for the one in use
+        self.failed = []               # (path, error): installed lists that could not be read
+        self.unusable = {}             # platform -> ListUnusable: it has lists, and none can be read
         self.objects = {}
         self.locations = {}
         for c in catalogs.values():
@@ -307,12 +408,18 @@ def save_settings(root=None, **changes):
     return settings(root)
 
 
-@lru_cache(maxsize=12)
-def _read_catalog(filename, modified, size, ident, platform):
-    candidate = Path(filename)
-    if size > MAX_CATALOG_SIZE:
+def _bytes(path):
+    with open(path, 'rb') as file:
+        raw = file.read(MAX_CATALOG_SIZE + 1)
+    if len(raw) > MAX_CATALOG_SIZE:
         raise ValueError('Catalog exceeds 64 MiB')
-    raw = candidate.read_bytes()
+    return raw
+
+
+# Kept by what is in the file: another one in its place may have the same size and time.
+@lru_cache(maxsize=12)
+def _read_catalog(filename, raw, ident, platform):
+    candidate = Path(filename)
     rev, url, md5s, count, total = inspect_catalog(raw)
     if not url.startswith('https://') or url.count('{o}') != 1:
         raise ValueError('Invalid catalog URL format')
@@ -321,29 +428,274 @@ def _read_catalog(filename, modified, size, ident, platform):
     return Catalog(ident, platform, raw, rev, url, md5s, count, total)
 
 
-def load(root=None):
-    """Discover imported full databases. iOS ID remains configurable until live verified."""
+def _is_noted(path):
+    """The note is there. (lstat: that also works while another program has the file open for itself.)"""
+    try:
+        os.lstat(path)
+        return True
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def _note(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, 'ab') as out:
+        os.fsync(out.fileno())
+
+
+def _origin(folder, raw):
+    return folder / (ORIGIN + hashlib.sha256(raw).hexdigest()[:32])
+
+
+def served_folder(root, ident, revision):
+    """Where the lists this install served under that number are noted."""
+    return Path(root) / 'gameassets' / SERVED / str(ident) / str(revision)
+
+
+def _served_notes(root, catalog):
+    """(the note for these records, the one for these records with this download address, the one that says an address
+    they were served with may not be noted)"""
+    note = served_folder(root, catalog.platform_id, catalog.revision) / catalog.records[:32]
+    return (note, note.with_name(f'{note.name}-{hashlib.sha256(catalog.url_format.encode()).hexdigest()[:16]}'),
+            note.with_name(f'{note.name}-unfinished'))
+
+
+class Installed:
+    """One list on disk and what is known of where it comes from."""
+
+    def __init__(self, path, catalog, root):
+        self.path, self.catalog, self._root = Path(path), catalog, root
+        self._trusted = self._known = None
+
+    @property
+    def revision(self):
+        return self.catalog.revision
+
+    @property
+    def trusted(self):
+        """The data server gave this very list."""
+        if self._trusted is None:
+            self._trusted = _is_noted(_origin(self.path.parent, self.catalog.data))
+        return self._trusted
+
+    @property
+    def served(self):
+        """This install served this very list, with changes of its own."""
+        if self._known is None:
+            # (the folder first: most numbers were never served, and the digest of all records takes a while)
+            if not _is_noted(served_folder(self._root, self.catalog.platform_id, self.revision)):
+                self._known = False
+            else:
+                # The data server may correct the address of the same records, so for its lists the records alone say
+                # nothing, unless the address they were served with could not be noted.
+                records, with_address, unfinished = _served_notes(self._root, self.catalog)
+                self._known = (_is_noted(with_address) or _is_noted(unfinished)
+                               or not self.trusted and _is_noted(records))
+        return self._known
+
+    @property
+    def ecr_made(self):
+        return self.served or bool(self.catalog.ecr_files) and not self.trusted
+
+    @property
+    def unproven(self):
+        """Nothing says where it comes from, and its number is one only ECR gives."""
+        return self.revision >= ECR_REVISION and not self.trusted
+
+    @property
+    def standing(self):
+        return 0 if self.ecr_made else 1 if self.unproven else 2
+
+
+def _writing(root):
+    """Alone at the installed lists, among every ECR on this PC (storage.exclusive)."""
     from engine import storage
-    root = Path(root) if root is not None else storage.home()
-    config_file = root / 'gameassets' / 'fileindex' / 'platforms.json'
-    config = json.loads(config_file.read_text(encoding='utf-8-sig')) if config_file.exists() else {}
+    return storage.exclusive(Path(root) / 'gameassets' / LOCK, LOCK_WAIT)
+
+
+def remember_served(root, registry, native):
+    """Note every served list whose number is not its own ({platform id: number} in native), so a copy the game saves is
+    known if it comes back. One with several of ECR's files shows it by those. Any one of the notes is enough to know
+    the list by, so when one cannot be written the others still are, and then the error is raised."""
+    failed = None
+    for ident, catalog in registry.catalogs.items():
+        if catalog.revision != native.get(ident) and len(catalog.ecr_files) <= FILES_BY_CHANCE:
+            try:
+                records, with_address, unfinished = _served_notes(root, catalog)
+                if _is_noted(records) and _is_noted(with_address) and not _is_noted(unfinished):
+                    continue
+            except OSError as error:
+                failed = failed or error
+                continue
+            whole = True
+            for note in (unfinished, with_address, records):
+                try:
+                    _note(note)
+                except OSError as error:
+                    failed = failed or error
+                    whole = whole and note == unfinished
+            if whole:
+                try:
+                    unfinished.unlink(missing_ok=True)
+                except OSError as error:   # (the next start does it)
+                    failed = failed or error
+    if failed:
+        raise failed
+
+
+def _publish(path, data):
+    """Write data as path, all of it or nothing: what is there stays when that fails."""
+    part = path.with_name(f'{path.name}.{secrets.token_hex(6)}.part')
+    try:
+        with open(part, 'wb') as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        for delay in (0.1, 0.2, 0.4, 0.8, None):
+            try:
+                os.replace(part, path)
+                return
+            except PermissionError:        # held open for a moment by a sync program or a virus scanner
+                if delay is None:
+                    raise
+                time.sleep(delay)
+    finally:
+        try:
+            part.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def platform_ids(root):
+    """{platform: the id its game asks with}: DEFAULT_IDS, or what platforms.json says instead."""
+    path = Path(root) / 'gameassets' / 'fileindex' / 'platforms.json'
+    config = json.loads(path.read_text(encoding='utf-8-sig')) if path.exists() else {}
     ids = dict(DEFAULT_IDS, **config.get('platform_ids', {}))
-    catalogs = {}
     for platform, ident in ids.items():
         if platform not in DEFAULT_IDS or not isinstance(ident, str) or not ident.isdecimal():
             raise ValueError('Invalid platform ID configuration')
-        candidates = list((root / 'gameassets' / 'fileindex' / platform).glob('*/catalog.pb'))
-        legacy = Path(storage.path('gamedata', 'assets.list', root=root))
-        if platform == 'steam' and not candidates and legacy.is_file():
-            candidates = [legacy]
-        if not candidates:
+    return ids
+
+
+def list_files(platform, root):
+    """([the file of every list a platform has here], [(folder or file, error)] for what could not be looked at)."""
+    root = Path(root)
+    folder = root / 'gameassets' / 'fileindex' / platform
+    names, paths, failed = [], [], []
+    try:
+        names = sorted(os.listdir(folder))             # not glob, which passes over a folder it may not read
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        failed.append((folder, error))
+    candidates = [folder / name / 'catalog.pb' for name in names]
+    if platform == 'steam':                # where an old install kept it (storage.migrate moves it to r368's folder)
+        candidates.append(root / 'gamedata' / 'assets.list')
+    for path in candidates:
+        try:
+            if not stat.S_ISREG(os.stat(path).st_mode):
+                raise ValueError('not a file')
+            paths.append(path)
+        except (FileNotFoundError, NotADirectoryError):
+            if os.path.islink(path):
+                failed.append((path, ValueError('a link to nothing')))
+        except ValueError as error:
+            failed.append((path, error))
+        except OSError as error:
+            failed.append((path, error))
+    return paths, failed
+
+
+def has_list(platform, root):
+    """Whether a platform has a list here, readable or not."""
+    return any(list_files(platform, root))
+
+
+def installed(platform, root):
+    """([Installed], [(path, error)]): every list a platform has here, and those that could not be read. A bad one
+    never hides the others."""
+    ident = platform_ids(root)[platform]
+    paths, failed = list_files(platform, root)
+    usable = []
+    for path in paths:
+        try:
+            one = Installed(path, _read_catalog(str(path), _bytes(path), ident, platform), root)
+            one.standing                       # worked out here, where what is wrong with it only costs this one
+            usable.append(one)
+        except UNREADABLE as error:
+            failed.append((path, error))
+    return usable, failed
+
+
+def read_now(platform, root):
+    """[Installed], each list checked to the last record, for work that has to know them all: raises for anything that
+    cannot be read or is not right, also in what tells where they come from."""
+    ident = platform_ids(root)[platform]
+    paths, failed = list_files(platform, root)
+    if failed:
+        raise failed[0][1]
+    out = []
+    for path in paths:
+        one = Installed(path, _read_catalog(str(path), _bytes(path), ident, platform), root)
+        one.standing
+        one.catalog.entries()
+        out.append(one)
+    return out
+
+
+def choose(lists):
+    """(the Installed to use, [(Installed, why)] for the newer ones passed over), from a list that is not empty. The
+    game's own come first, then those only their number speaks against, then ECR's; the newest of the best kind is
+    used."""
+    if len(lists) == 1:
+        return lists[0], []
+    best = max(one.standing for one in lists)
+    chosen = max((one for one in lists if one.standing == best), key=lambda one: (one.revision, one.trusted))
+    return chosen, [(one, 'ECR made it for the game' if one.ecr_made else
+                     f'its number is one only ECR gives ({ECR_REVISION} and up), and it did not come from the data server')
+                    for one in lists if one.standing < best and one.revision > chosen.revision]
+
+
+def active(platform, root):
+    """(the Installed this platform uses or None when it has no list, newer ones passed over, ones that failed). Every
+    part of ECR that needs to know asks here."""
+    usable, failed = installed(platform, root)
+    while usable:
+        chosen, passed = choose(usable)
+        try:
+            chosen.catalog.entries()       # its names are used as paths
+            return chosen, passed, failed
+        except UNREADABLE as error:
+            usable.remove(chosen)
+            failed.append((chosen.path, error))
+    if failed:
+        raise ListUnusable(f'The {platform} asset list could not be read: '
+                           + '; '.join(f'{path} ({error})' for path, error in failed)) from failed[0][1]
+    return None, [], []
+
+
+def load(root=None):
+    """The list each platform uses (active). Those passed over or unreadable are in the registry's ignored and failed. A
+    platform with lists of which none can be read is in unusable and does not stop the others; it is raised when there
+    is nothing else."""
+    from engine import storage
+    root = Path(root) if root is not None else storage.home()
+    catalogs, ignored, failed, unusable = {}, [], [], {}
+    for platform, ident in platform_ids(root).items():
+        try:
+            chosen, passed, bad = active(platform, root)
+        except ListUnusable as error:
+            unusable[platform] = error
             continue
-        versions = []
-        for candidate in candidates:
-            stat = candidate.stat()
-            versions.append(_read_catalog(str(candidate), stat.st_mtime_ns, stat.st_size, ident, platform))
-        catalogs[ident] = max(versions, key=lambda c: c.revision)
-    return CatalogRegistry(catalogs)
+        if chosen:
+            catalogs[ident] = chosen.catalog
+            ignored += passed
+            failed += bad
+    if unusable and not catalogs:
+        raise next(iter(unusable.values()))
+    registry = CatalogRegistry(catalogs)
+    registry.ignored, registry.failed, registry.unusable = ignored, failed, unusable
+    return registry
 
 
 def select(platform='steam', root=None):
@@ -351,6 +703,8 @@ def select(platform='steam', root=None):
     for catalog in registry.catalogs.values():
         if catalog.platform == platform:
             return catalog
+    if platform in registry.unusable:
+        raise registry.unusable[platform]
     raise ValueError(f'No {platform} catalog supplied. Place an existing catalog in gameassets/fileindex/ingest/{platform}.')
 
 
@@ -382,41 +736,119 @@ def _securefile_payload(raw):
     raise ValueError('The supplied Octo catalog is corrupt or uses an unsupported format')
 
 
-def ingest(platform, source, root=None, skip_unchanged=False):
+def ingest(platform, source, root=None, skip_unchanged=False, trusted=False):
     """Accept encrypted/plain SecureFile or a decrypted Octo database; never modify input. With skip_unchanged, a list
-    already installed byte for byte is not checked or written again (-> {'unchanged': True, ...})."""
+    already installed byte for byte is not checked or written again (-> {'unchanged': True, ...}). trusted: it comes
+    from the data server, which settles what its number and contents leave open, and it may replace a list of the same
+    number. Any other one is refused (ListRefused) when it would replace a different list, or when ECR made it and there
+    is another to use. 'used' in the result is whether it is the list now in use."""
     from engine import storage
     root = Path(root) if root is not None else storage.home()
     if platform not in DEFAULT_IDS:
-        raise ValueError('Select steam, android or ios')
+        raise ValueError('Platform must be steam, android, or ios')
     source = Path(source)
     if source.stat().st_size > MAX_CATALOG_SIZE:
         raise ValueError('Catalog exceeds 64 MiB')
     raw = source.read_bytes()
     raw = _securefile_payload(raw)
-    # Already installed byte for byte (the ingest folder keeps its file): nothing to check or write again.
-    for installed in (root / 'gameassets' / 'fileindex' / platform).glob('*/catalog.pb') if skip_unchanged else ():
-        if installed.stat().st_size == len(raw) and installed.read_bytes() == raw:
-            return {'platform': platform, 'revision': int(installed.parent.name) if installed.parent.name.isdigit()
-                    else installed.parent.name, 'unchanged': True, 'path': str(installed)}
-    rev, url, md5s, count, total = inspect_catalog(raw)
-    candidate = Catalog(DEFAULT_IDS[platform], platform, raw, rev, url, md5s, count, total)
+    if skip_unchanged and not trusted:
+        # Already installed byte for byte (the ingest folder keeps its file): nothing to check or write again.
+        for present in list_files(platform, root)[0]:
+            try:
+                if present.name == 'catalog.pb' and present.stat().st_size == len(raw) and present.read_bytes() == raw:
+                    name = present.parent.name
+                    return {'platform': platform, 'revision': int(name) if name.isdigit() else name, 'unchanged': True,
+                            'path': str(present)}
+            except OSError:
+                continue                   # another one may still match; the rest is checked below
+    candidate = Catalog(platform_ids(root)[platform], platform, raw, *inspect_catalog(raw))
     candidate.entries()
-    if not url.startswith('https://') or url.count('{o}') != 1:
+    if not candidate.url_format.startswith('https://') or candidate.url_format.count('{o}') != 1:
         raise ValueError('Catalog download URL must be HTTPS with one {o} placeholder')
     try:
-        registry = load(root)
-    except ValueError as e:
-        if str(e) != 'At least one catalog is required':
-            raise
-        registry = None
-    if registry:
-        CatalogRegistry({**{k:c for k,c in registry.catalogs.items() if c.platform != platform}, candidate.platform_id: candidate})
-    folder = root / 'gameassets' / 'fileindex' / platform / str(rev)
-    folder.mkdir(parents=True, exist_ok=True)
-    target = folder / 'catalog.pb'
-    temp = target.with_suffix('.part')
-    temp.write_bytes(raw)
-    os.replace(temp, target)
-    return {'platform': platform, 'revision': rev, 'records': count, 'objects': len(candidate.entries()), 'path': str(target)}
+        with _writing(root):               # what it is compared with is still there when it is written
+            return _install(platform, root, source, candidate, trusted)
+    except storage.LockBusy as error:
+        raise ListRefused(f'the {platform} list r{candidate.revision} was not installed, as another ECR is installing one; '
+                          'try again') from error
+    except OSError as error:               # what is installed, or noted, cannot be looked at
+        raise ListRefused(f'the {platform} list r{candidate.revision} cannot be checked now ({error}); try again') from error
 
+
+def _install(platform, root, source, candidate, trusted):
+    """ingest for a list that is whole; the caller is alone at the installed ones (_writing)."""
+    rev, raw = candidate.revision, candidate.data
+    folder = root / 'gameassets' / 'fileindex' / platform / str(rev)
+    target = folder / 'catalog.pb'
+    usable, failed = installed(platform, root)
+    new = Installed(source, candidate, root)
+    new._trusted = trusted
+    if trusted and new.served:
+        raise ListRefused(f'the {platform} list r{rev} is one this ECR made and served, not an original one')
+    if trusted and len(candidate.ecr_files) > FILES_BY_CHANCE:
+        raise ListRefused(f'the {platform} list r{rev} has files ECR added for the game: it is a copy of a served list, '
+                          'not an original one')
+    if new.ecr_made and any(not one.ecr_made for one in usable):
+        raise ListRefused(f'the {platform} list r{rev} is one ECR made for the game, not a list to install')
+    if trusted and candidate.ecr_files:
+        logging.getLogger('svc').warning("asset index: the data server's %s r%s has a file named the way ECR names its own "
+                                         '(%s); taken for chance', platform, rev, candidate.ecr_files[0])
+
+    def done(**more):
+        return {'platform': platform, 'revision': rev, 'records': candidate.count, 'objects': len(candidate.entries()),
+                'path': str(target), 'used': active(platform, root)[0].path == target, **more}
+    same = next((one for one in usable if one.path == target), None)
+    if same and same.catalog.data == raw:
+        if trusted and not same.trusted:
+            try:
+                _note(_origin(folder, raw))
+            except OSError as error:
+                if same.standing < 2:      # without the note it would not be used
+                    raise ListRefused(f"the {platform} list r{rev} could not be noted as the data server's ({error}). "
+                                      'Close any program using it, or let it finish syncing, and try again') from error
+        return done(unchanged=True)
+    if not trusted:
+        if same and not same.ecr_made:
+            # The game writes a list its own way: the same one written differently is no other list.
+            if same.catalog.url_format == candidate.url_format and same.catalog.records == candidate.records:
+                return done(unchanged=True)
+            raise ListRefused(f'another {platform} list r{rev} is installed, and this one differs from it')
+        locked = next((error for path, error in failed
+                       if path in (target, folder.parent) and isinstance(error, OSError)), None)
+        if locked:
+            raise ListRefused(f'the {platform} list r{rev} that is installed cannot be read to compare them now '
+                              f'({locked}); try again') from locked
+    registry = {}
+    for other in DEFAULT_IDS:
+        if other != platform:
+            try:
+                chosen = active(other, root)[0]
+            except ListUnusable:
+                continue                   # that platform's own trouble
+            if chosen:
+                registry[other] = chosen.catalog
+    CatalogRegistry({**registry, platform: candidate})
+    made, origin = not folder.exists(), _origin(folder, raw)
+    noted = trusted and not _is_noted(origin)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        if noted:                              # first, so the list is never there without it
+            _note(origin)
+        _publish(target, raw)
+    except OSError as error:
+        try:
+            if noted:
+                origin.unlink(missing_ok=True)
+            if made:
+                folder.rmdir()
+        except OSError:
+            pass                               # (a note says nothing about any other list)
+        raise ListRefused(f'the {platform} list r{rev} could not be saved ({error}); what was installed is unchanged. '
+                          'Close any program using it, or let it finish syncing, and try again') from error
+    for old in folder.glob(ORIGIN + '*'):      # of the lists before this one
+        if old != origin:
+            try:
+                old.unlink()
+            except OSError:
+                pass
+    return done()

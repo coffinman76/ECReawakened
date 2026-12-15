@@ -50,16 +50,22 @@ DURATION_DETAILS = (1, 2, 3, 4, 5, 6, 7, 8, 12, 14, 16, 18, 20, 22,
                     28, 30, 32, 34, 36, 38, 48, 49, 50)
 
 
-def _ability_rows():
-    damage, torpor, magic_received, enfeeble = (SKILL * 10 + i for i in range(1, 5))
+def build_ability_rows(costume_id, skill_id, passive_id):
+    skill_text = 540000000000000 + skill_id
+    battle_text = 541000000000000 + skill_id
+    passive_text = 542000000000000 + passive_id
+    attack_text, duration_text, ability_text, element_text = (
+        545000000000001 + passive_id * 100 + index for index in range(4)
+    )
+    damage, torpor, magic_received, enfeeble = (skill_id * 10 + i for i in range(1, 5))
     effects = ((damage, DAMAGE), (torpor, STATUS_CONDITION),
                (magic_received, STATUS_CONDITION), (enfeeble, STATUS_CONDITION))
     rows = {
-        'm_skill_character_costume': [[COSTUME, SKILL, 0]],
-        'm_skill_active': [[SKILL, SKILL, SKILL, 4, 2]],
-        'm_skill_base': [[SKILL, MAGICAL, NON_ELEMENTAL, 1000, SKILL, SKILL_TEXT, 0, 0, BATTLE_TEXT, False]],
-        'm_skill_base_level': [[SKILL, 1, SKILL]],
-        'm_skill_effect_group': [[SKILL, i, effect, 0] for i, (effect, _) in enumerate(effects)],
+        'm_skill_character_costume': [[costume_id, skill_id, 0]],
+        'm_skill_active': [[skill_id, skill_id, skill_id, 4, 2]],
+        'm_skill_base': [[skill_id, MAGICAL, NON_ELEMENTAL, 1000, skill_id, skill_text, 0, 0, battle_text, False]],
+        'm_skill_base_level': [[skill_id, 1, skill_id]],
+        'm_skill_effect_group': [[skill_id, i, effect, 0] for i, (effect, _) in enumerate(effects)],
         'm_skill_effect': [[effect, SINGLE_ENEMY, kind, effect, 1000, 1000, 1, 0, 0, False, 0, 0]
                            for effect, kind in effects],
         'm_skill_damage_effect': [[damage, MAGICAL, NON_ELEMENTAL, 0, 1, 20000, 20000, 0, 0, False]],
@@ -68,8 +74,8 @@ def _ability_rows():
             [magic_received, SINGLE_TARGET_MAGIC_DAMAGE_RECEIVED_UP, 60, 60, 20, 20, False, 400],
             [enfeeble, ENFEEBLE, 60, 60, 20, 20, False, 0],
         ],
-        'm_skill_passive': [[CLOCKWORK_PURSUIT, CLOCKWORK_PURSUIT, 303, 4, PURSUIT_TEXT]],
-        'm_skill_passive_level': [[CLOCKWORK_PURSUIT, 1, 1], [CLOCKWORK_PURSUIT, 2, 10]],
+        'm_skill_passive': [[passive_id, passive_id, 303, 4, passive_text]],
+        'm_skill_passive_level': [[passive_id, 1, 1], [passive_id, 2, 10]],
         'm_skill_passive_effect_group': [],
         'm_skill_passive_effect_level': [],
     }
@@ -77,17 +83,17 @@ def _ability_rows():
     # Ark of Life's party attack, Beach Agent's duration, Savior's Creed's
     # attack stance condition, and Maiden's Grace's six wearer-only elements.
     groups = [
-        (1, (2, 3), 50, 100, 0, 1, ATTACK_TEXT, 1),
-        (16, DURATION_DETAILS, 150, 300, 0, 1, DURATION_TEXT, 0),
-        (22, (0,), 100, 200, 6, 2, ABILITY_TEXT, 0),
+        (1, (2, 3), 50, 100, 0, 1, attack_text, 1),
+        (16, DURATION_DETAILS, 150, 300, 0, 1, duration_text, 0),
+        (22, (0,), 100, 200, 6, 2, ability_text, 0),
         (23, (0,), 100, 200, 6, 2, 0, 0),
-        (2, range(2, 8), 150, 300, 0, 1, ELEMENT_TEXT, 0),
+        (2, range(2, 8), 150, 300, 0, 1, element_text, 0),
     ]
     sequence = 0
     for kind, details, low, high, trigger, filter_group, text, party in groups:
         for detail in details:
-            effect = CLOCKWORK_PURSUIT * 100 + sequence + 1
-            rows['m_skill_passive_effect_group'].append([CLOCKWORK_PURSUIT, sequence, kind, detail, effect, 0])
+            effect = passive_id * 100 + sequence + 1
+            rows['m_skill_passive_effect_group'].append([passive_id, sequence, kind, detail, effect, 0])
             for level, value in ((1, low), (2, high)):
                 rows['m_skill_passive_effect_level'].append(
                     [effect, level, 0, value, trigger, filter_group, text, party, 0, 0, 0])
@@ -96,16 +102,29 @@ def _ability_rows():
     return rows
 
 
-def _ability_texts():
-    name = 'Ultra Clockwork Barrage'
+def build_ability_texts(skill_id, passive_id, name, passive_name):
+    skill_text = 540000000000000 + skill_id
+    battle_text = 541000000000000 + skill_id
+    passive_text = 542000000000000 + passive_id
+    attack_text, duration_text, ability_text, element_text = (
+        545000000000001 + passive_id * 100 + index for index in range(4)
+    )
     return {
-        'm_skill_base': {SKILL_TEXT: name, BATTLE_TEXT: name},
-        'm_skill_passive': {PURSUIT_TEXT: 'Clockwork Pursuit'},
+        'm_skill_base': {skill_text: name, battle_text: name},
+        'm_skill_passive': {passive_text: passive_name},
         'm_skill_passive_effect_level': {
-            ATTACK_TEXT: "All Allies' Phys. & Mag. Attack +{1}%",
-            DURATION_TEXT: 'Buff/Debuff (Stats/Pot./Res.) Effect Duration +{1}%',
-            ABILITY_TEXT: 'Attack Stance Cmd. Gauge Max.: Own Phys. & Mag. Ability Dmg. +{1}%',
-            ELEMENT_TEXT: 'Fire/Ice/Lightning/Earth/Water/Wind Ability Dmg. +{1}%',
+            attack_text: "All Allies' Phys. & Mag. Attack +{1}%",
+            duration_text: 'Buff/Debuff (Stats/Pot./Res.) Effect Duration +{1}%',
+            ability_text: 'Attack Stance Cmd. Gauge Max.: Own Phys. & Mag. Ability Dmg. +{1}%',
+            element_text: 'Fire/Ice/Lightning/Earth/Water/Wind Ability Dmg. +{1}%',
         },
     }
 
+
+
+def _ability_rows():
+    return build_ability_rows(COSTUME, SKILL, CLOCKWORK_PURSUIT)
+
+
+def _ability_texts():
+    return build_ability_texts(SKILL, CLOCKWORK_PURSUIT, 'Ultra Clockwork Barrage', 'Clockwork Pursuit')

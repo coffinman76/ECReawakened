@@ -17,7 +17,9 @@ What a floor adds, in the served MasterData (ids from the floor id, tower * 1000
   5 battle, 6 first-clear reward set, 9 name, 10 as the tower's last floor, or a new tower's as Midgar Falls' floor);
 - m_battle 30000000 + floor id: a copy of the named fight with the floor's recommended strength (12; 11 hides it,
   showing "?", when it is 0), battle effects (21), and the tower's own continue rules, character EXP (13), user-rank
-  EXP (14) and hidden levels (22) from the tower's last stock floor;
+  EXP (14) and hidden levels (22) from the tower's last stock floor. A dungeon's fight names no battlefield (15 is 0:
+  the dungeon gives it), and a tower floor without one never finishes loading (environment_0000), so such a floor
+  gets that stock floor's battlefield and score settings (18, 19) too, and its music (20) when the fight names none;
   its waves (battle * 10 + n) and enemies at the floor's levels. An enemy stat group without that level gets one,
   scaled from its nearest level by the enemy's own group (as stock grows a level);
 - m_battle_field_effect group = battle id, effects battle * 100 + n;
@@ -33,6 +35,7 @@ TABLES = ('m_tower', 'm_tower_floor', 'm_tower_floor_group', 'm_battle', 'm_batt
           'm_reward_set_reward_rel', 'm_reward', 'm_enemy_level_parameter_base', 'm_enemy_level_constant')
 GIL = 20000001
 TOWER_COLUMNS = (3, 4, 5, 6, 13, 14, 22)   # continue rules, recommended sets, character and user-rank EXP, hidden levels
+FIELD_COLUMNS = (15, 18, 19)               # battlefield (EnvironmentResource), battle score settings
 STATS = range(2, 8)
 MODEL_FLOORS = 101                          # a new tower's floors look like Midgar Falls' (col 10), as the event towers                         # m_enemy_level_parameter_base: HP, LB HP, PATK, MATK, PDEF, MDEF
 
@@ -160,6 +163,12 @@ def build(b):
             battle[0] = battle[1] = battle[2] = bid
             for column in TOWER_COLUMNS:
                 battle[column] = reference[column]
+            if not like[15]:
+                if not reference[15]:
+                    raise incomplete(f'tower {spec.get("like", tid)} has no battlefield')
+                for column in FIELD_COLUMNS:
+                    battle[column] = reference[column]
+                battle[20] = battle[20] or reference[20]
             battle[11], battle[12], battle[21] = f['rcmd'] == 0, f['rcmd'], 0   # 11 IsHideRecommendedCombatPower
             waves = sorted(waves_of.get(like[2], ()), key=lambda w: w[1])
             if not waves:

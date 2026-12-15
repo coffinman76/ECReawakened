@@ -508,6 +508,10 @@ def user_title(st, req, ctx):
         _gb_guild_heal(st)
     except Exception as e:
         print(f'guild battle guild failed for {st.user_id}: {e!r}')
+    try:
+        _guild_bonus_max_heal(st)
+    except Exception as e:
+        print(f'guild bonus heal failed for {st.user_id}: {e!r}')
     login_bookkeeping(st)
     _link_data_done(st)
     repair_lineups(st)
@@ -1101,30 +1105,38 @@ def _rs_index():
         _RS_IDX.update(rel_src=rel, nest_src=nest, rel=a, nest=b)
     return _RS_IDX
 
-def consume_set(st, tx, set_id, times=1):
-    rw = {r[0]: r for r in md('m_reward')}
-    for rel in md('m_consumption_set_consumption_rel'):
-        if rel[1] != set_id:
+def consume_set(st, tx, set_id, times=1, *, check_crystals=False):
+    rewards = {row[0]: row for row in md('m_reward')}
+    balances = {row.stone_id: row.count for row in st.other_info.user_stone_list}
+    payments = []
+    for row in md('m_consumption_set_consumption_rel'):
+        reward = rewards.get(row[2]) if row[1] == set_id else None
+        count = row[3] * times
+        if not reward or not count:
             continue
-        r = rw.get(rel[2])
-        n = rel[3] * times
-        if not r or not n:
+        reward_id, kind, target = reward[:3]
+        if kind == RT_STONE:
+            if target == 1:  # Mixed crystal prices spend blue crystals before red.
+                use = min(balances.get(2, 0), count)
+                balances[2] = balances.get(2, 0) - use
+                payments.append((reward_id, kind, 2, use))
+                count -= use
+            if check_crystals and count > balances.get(target, 0):
+                return False
+            balances[target] = max(0, balances.get(target, 0) - count)
+        payments.append((reward_id, kind, target, count))
+
+    for reward_id, kind, target, count in payments:
+        if not count:
             continue
-        if r[1] == RT_STONE:
-            stones = {s.stone_id: s for s in st.other_info.user_stone_list}
-            free = stones.get(2)
-            paid = stones.get(1)
-            if r[2] == 1 and free:
-                use = min(free.count, n)
-                free.count -= use
-                n -= use
-            if n:
-                give_stone(st, tx, r[2], -n)
-        elif r[1] == RT_BIGITEM:
-            exp = next((b[1] for b in md('m_reward_big_item') if b[0] == r[0]), 0)
-            add_big_item(st, tx, r[2], -n, exp)
+        if kind == RT_STONE:
+            give_stone(st, tx, target, -count)
+        elif kind == RT_BIGITEM:
+            exp = next((row[1] for row in md('m_reward_big_item') if row[0] == reward_id), 0)
+            add_big_item(st, tx, target, -count, exp)
         else:
-            add_item(st, tx, r[2], -n)
+            add_item(st, tx, target, -count)
+    return True
 CHOCO_SHOPS = set()
 
 def _pre_path(st):
@@ -1200,7 +1212,8 @@ def shop_exchange(st, req, ctx):
                 for r in steps:
                     if bought + 1 >= r[1]:
                         cset = r[2]
-            consume_set(st, tx, cset, times)
+            if not consume_set(st, tx, cset, times, check_crystals=True):
+                return _resp(tx, 'post_pvt_shop_exchange', body)
             pre = (ctx or {}).get('preroll')
             if pre is None and q.shop_id in CHOCO_SHOPS:
                 lr0 = st.get('user_shop_item_lineup_list', q.shop_id, q.idx)
@@ -8961,7 +8974,8 @@ _NOTICE_BODY, _NOTICE_TOP_LEFT = 2, 257          # AnnouncementBlockType.Body, T
 def _notices():
     out = []
     kinds = {k.split('_')[-1].lower(): v for k, v in P.Command_Enums_AnnouncementType.items()}
-    for n, raw in enumerate(CFG.get('notices') or (), 1):
+    custom = CFG.get('notices') or ()
+    for n, raw in enumerate(custom, 1):
         if not isinstance(raw, dict) or not raw.get('title'):
             continue
         kind = str(raw.get('type') or 'Info').replace(' ', '')
@@ -8975,7 +8989,8 @@ def _notices():
         if not when:
             when = int(os.path.getmtime(CFG_PATH) * 1000) if os.path.isfile(CFG_PATH) else now_ms()
         body = raw.get('body', '')
-        out.append({'id': int(raw.get('id') or n), 'type': kinds.get(kind.lower(), kinds['info']),
+        notice_id = int(raw.get('id') or n)
+        out.append({'id': notice_id, 'type': kinds.get(kind.lower(), kinds['info']),
                     'title': str(raw['title']), 'when': when,
                     'body': '\n'.join(map(str, body)) if isinstance(body, list) else str(body)})
     return sorted(out, key=lambda x: -x['when'])
@@ -10165,6 +10180,56 @@ def _gm_edit_other(uid, fn):
         o.save()
     return ok
 
+def _guild_bonus_top():
+    """guild bonus id -> its highest level (m_guild_bonus col 2 is its level group in m_guild_bonus_level)."""
+    tops = {}
+    for row in md('m_guild_bonus_level'):
+        tops[row[0]] = max(tops.get(row[0], 0), row[1])
+    return {b[0]: tops[b[2]] for b in md('m_guild_bonus') if b[2] in tops}
+
+def _guild_bonus_max(st, gid):
+    """Every guild's bonuses (Chocobo, Highwind, battle, Materia...) go to their highest level once, for free: many
+    players never knew of them, and the points to raise them came from guild play there is little of here (12-13).
+    Done once per guild (kv guild_bonus_max:<guild>), so a level set lower later is left as it is. -> the guild's
+    tables, or None."""
+    with _GUILD_LOCK:
+        g = _guild_get(st, gid, None)
+        if not g or _gkv_get(f'guild_bonus_max:{gid}'):
+            return g or None
+        rows = g.setdefault('shared_guild_bonus_list', [])
+        have = {b.guild_bonus_id: b for b in rows}
+        raised = 0
+        for bonus, top in _guild_bonus_top().items():
+            b = have.get(bonus)
+            if b is None:
+                b = P.Command_Entity_SharedGuildBonus(guild_id=gid, guild_bonus_id=bonus, level=0, last_reset_datetime=now_ms())
+                rows.append(b)
+            if b.level < top:
+                b.level = top
+                raised += 1
+        _guild_save(gid, g)
+        _gkv_set(f'guild_bonus_max:{gid}', True)
+    print(f'guild bonus heal: guild {gid} {raised} bonus(es) set to their highest level')
+    return g
+
+def _guild_bonus_max_heal(st):
+    """At title: a player in a guild gets its bonuses at their highest level (_guild_bonus_max), and their own bonus
+    rows, which the bonuses' effects read, follow the guild's."""
+    gid = _my_guild(st, None)
+    if not gid:
+        return
+    g = _guild_bonus_max(st, gid)
+    if g is None:
+        return
+    with st.transaction('guild bonuses at their highest level') as tx:
+        for b in g.get('shared_guild_bonus_list', []):
+            own = st.get('shared_guild_bonus_list', b.guild_bonus_id)
+            if own is None or own.level != b.level:
+                row = type(b)()
+                row.CopyFrom(b)
+                tx.upsert('shared_guild_bonus_list', row)
+        _gm_bonus_mirror(st, tx, g)
+
 def _gm_bonus_mirror(st, tx, g):
     for b in g.get('shared_guild_bonus_list', []):
         u = st.get('user_guild_bonus_list', b.guild_bonus_id)
@@ -10291,8 +10356,7 @@ def _gm_mirror_wrap(fn):
         try:
             gid = _my_guild(st, None)
             if gid:
-                with _GUILD_LOCK:
-                    g = _guild_load(gid)
+                g = _guild_bonus_max(st, gid)
                 if g is not None:
                     with st.transaction('guild: bonus levels follow the guild') as tx:
                         _gm_bonus_mirror(st, tx, g)

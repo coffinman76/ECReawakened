@@ -40,9 +40,10 @@ def p(*parts): return storage.path(*parts, root=HOME)
 class Data:
     """Everything read from disk once at start."""
     def __init__(self):
-        from engine import optional_costumes, masterdata_patches, startup_timing
+        from engine import optional_costumes, masterdata_patches, restored, startup_timing
+        from engine.catalogs import remember_served
         before = optional_costumes.fallback_version(HOME)
-        self._load()
+        native, restored_ids = self._load()
         if optional_costumes.fallback_version(HOME) != before:
             # An overlay or a last-moment list change was detected while catalogs
             # were built. Rebuild both sides before any server can answer a call.
@@ -51,22 +52,34 @@ class Data:
             from engine import rules
             rules.MD.clear()
             rules._MDX.clear()
-            self._load()
+            native, restored_ids = self._load()
+        with startup_timing.stage('catalog_revisions'):
+            try:
+                self.registry = restored.track_revisions(self.registry, HOME, native, restored_ids)
+            except OSError as error:
+                path = error.filename or p('gameassets', 'optional-content.lock')
+                raise restored.RevisionError(f'Could not access "{path}" while refreshing the asset catalog. '
+                                             'Close any app using it or wait for syncing, then start ECR again.') from error
+            except ValueError as error:
+                raise restored.RevisionError(f'Could not refresh the asset catalog. {error}') from error
+            try:    # so a copy the game saves of one of these is not taken for a new list
+                remember_served(HOME, self.registry, native)
+            except (OSError, storage.LockBusy) as e: log.warning('asset index: served lists not noted (%r)', e)
+        steam = next((c for c in self.registry.catalogs.values() if c.platform == 'steam'), None)
+        self.assets = steam.data if steam else b''
+        self.md5 = self.registry.objects
+        self.rev, self.asset_url = (steam.revision, steam.url_format.encode()) if steam else (0, b'')
 
     def _load(self):
-        from engine import startup_timing
+        from engine import restored, startup_timing
         timed = startup_timing.stage
         from engine import wire as P
         self.P = P
         live = p("gamedata", "live")
-        with open(os.path.join(live, "x-master-path.txt"), encoding="utf-8") as source:
-            self.catalog = source.read().strip()
-        lp = os.path.join(live, "x-master-language-path.txt")
-        with open(lp if os.path.isfile(lp) else p("gamedata", "language-path.txt"), encoding="utf-8") as source:
-            self.language = source.read().strip()
-        self.languages = {'en': self.language}
+        from engine import masterdata_patches
         with timed('table_paths') as stage:
-            self.paths = self._paths(live)
+            with masterdata_patches.live_lock(HOME):      # the three files of one live folder, not of two
+                masterdata_patches.patiently_read(lambda: self._read_live(live))
             stage.note(paths=len(self.paths or ()))
         with timed('seasons'): self._load_seasons()
         with timed('store_migration'): self._migrate_store()
@@ -78,28 +91,39 @@ class Data:
             after = _read_catalog.cache_info()
             stage.note(lists=len(self.registry.catalogs), bytes=sum(len(c.data) for c in self.registry.catalogs.values()),
                        read=after.misses - before.misses, kept=after.hits - before.hits)
+        for other, why in self.registry.ignored:
+            log.warning('asset index: %s r%s not used: %s (%s)', other.catalog.platform, other.revision, why, other.path)
+        for path, error in self.registry.failed:
+            log.error('asset index: %s could not be read and is not used (%r)', path, error)
+        for platform, error in self.registry.unusable.items():
+            log.error('asset index: no list for %s games. %s', platform, error)
+        native = {ident: catalog.revision for ident, catalog in self.registry.catalogs.items()}
         with timed('story_titles'):
-            try:    # the Story screen's Crossover Stories / Event Stories files, made from this PC's own (engine\storyart.py)
+            try:    # Story titles and Daily Shop art, built from the native UI bundles
                 from engine import masterdata_patches, storyart
                 recipe, copies = masterdata_patches.story_titles(HOME)
                 self.registry = storyart.extend(self.registry, HOME, recipe, copies, log)
-            except Exception as e: log.error("story titles: asset lists left as they were (%r)", e)
+            except Exception as e: log.error("story/shop artwork: asset lists left as they were (%r)", e)
+        before_restoring = self.registry.catalogs
         with timed('restored_files'):
-            try:    # files the publisher pulled, from copies the player saved in gameassets\restored (engine\restored.py)
-                from engine import restored
+            try:    # files the publisher pulled, from saved copies in gameassets/restored
                 self.registry = restored.extend(self.registry, HOME, log)
             except Exception as e: log.error("restored files: asset lists left as they were (%r)", e)
+        restored_ids = {ident for ident, catalog in self.registry.catalogs.items()
+                        if catalog is not before_restoring[ident]}
+        del before_restoring
         from engine import optional_costumes
         with timed('outfit_lists'):
             self.registry = optional_costumes.extend(self.registry, HOME, log)
+        from engine import costume_poc, kh_buster_sword
+        with timed('weapon_lists'):
+            for pack in costume_poc.WEAPON_PACKS:
+                definition = None if pack == kh_buster_sword.PACK_ID else costume_poc.get_pack(pack)
+                self.registry = kh_buster_sword.extend(self.registry, HOME, log, definition=definition)
         self.settings = settings(HOME)
         log.info("files: client cache %s", 'on' if self.settings['steam_cache'] else 'off')
         if not self.registry.catalogs:
             log.info('No asset index imported; running without local Octo asset serving.')
-        steam = next((c for c in self.registry.catalogs.values() if c.platform == 'steam'), None)
-        self.assets = steam.data if steam else b''
-        self.md5 = self.registry.objects
-        self.rev, self.asset_url = (steam.revision, steam.url_format.encode()) if steam else (0, b'')
         try:
             with open(p("gamedata", "source.txt"), encoding="utf-8") as source:
                 self.source = source.read().strip().rstrip("/") or None
@@ -107,6 +131,16 @@ class Data:
         with timed('responses'):
             self.responses = responses.ServiceResponses(HOME, self.paths[self.catalog])
         log.info("data: generated API responses, %d table paths, catalog %s", len(self.paths), self.catalog)
+        return native, restored_ids
+
+    def _read_live(self, live):
+        with open(os.path.join(live, "x-master-path.txt"), encoding="utf-8") as source:
+            self.catalog = source.read().strip()
+        lp = os.path.join(live, "x-master-language-path.txt")
+        with open(lp if os.path.isfile(lp) else p("gamedata", "language-path.txt"), encoding="utf-8") as source:
+            self.language = source.read().strip()
+        self.languages = {'en': self.language}
+        self.paths = self._paths(live)
 
     def _load_seasons(self):
         try:    # an old season pass, guild battle or farm visitor picked in the window: their tables and a catalog naming them (engine\seasons.py)
@@ -591,7 +625,8 @@ class Handler(BaseHTTPRequestHandler):
         if d is None:
             # Completed installs still check Octo even when no local index is supplied.
             # Only acknowledge the known final revision; never invent a full index.
-            final_revision = {'323173179': 368, '223173179': 493, '123173170': 492}.get(parts[2])
+            final_revision = {'323173179': 368, '223173179': 493, '123173179': 492,
+                              '123173170': 492}.get(parts[2])
             if final_revision is not None:
                 revision_check = parts[:2] == ['v1', 'revision'] and len(parts) == 3
                 current_list = parts[:2] == ['v1', 'list'] and len(parts) == 4 and parts[3] == str(final_revision)
@@ -782,6 +817,18 @@ def new_session():
 _REFUSED = object()     # TLSServer._take_turn after Stop: no turn, and no wait for one
 
 
+def _shut_underneath(conn):
+    """End a connection another thread may be reading or writing: shut down the OS socket and leave its TLS alone.
+    SSLSocket.shutdown first forgets the connection's TLS state, and a sendall in progress on another thread (a
+    file on its way to the game) then carries on through the plain socket: bytes in the clear. Shutting down the
+    socket underneath ends the same reads and writes with the TLS state in place (as engine/android_assets.py
+    _cancel_writes)."""
+    try:
+        if isinstance(conn, socket.socket): socket.socket.shutdown(conn, socket.SHUT_RDWR)
+        else: conn.shutdown(socket.SHUT_RDWR)
+    except OSError: pass
+
+
 class TLSServer(ThreadingHTTPServer):
     daemon_threads = True
     detailed = False           # Detailed logging: timings on each TLS line, and the extra line below once a second
@@ -898,9 +945,7 @@ class TLSServer(ThreadingHTTPServer):
             live = list(self._live) + list(self._shaking) + list(self._accepted)
             waiting = dict(self._waiting)
         super().server_close()
-        for conn in live:
-            try: conn.shutdown(socket.SHUT_RDWR)
-            except OSError: pass
+        for conn in live: _shut_underneath(conn)
         for pool, count in waiting.items():
             for _ in range(count): pool.release()     # waiters wake, see the server closed and leave
 

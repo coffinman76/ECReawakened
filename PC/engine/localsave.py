@@ -9,7 +9,10 @@ fixed both.
 
 While the server runs, GameSave is a junction to saves\\<account>\\GameSave (made as needed), so every account here has
 its own and the player's real local save is never touched: that one waits as GameSave.steam and goes back when the
-server stops. A junction left by a server that was killed is reused. Nothing is deleted.
+server stops. A junction left by a server that was killed is reused. One that a killed server of another copy of ECR left
+is replaced: the player moved or copied ECR, and the old place may be gone (an external drive, 12-11). The game could not
+read or write its save through it, so it signed in and asked for its settings as if new at every launch. Nothing is
+deleted.
 
 A new account's GameSave starts empty, and with no sign-in files in it the game never signs in: it loads its text
 and stops at the title (seen 10-14 on an account converted from NeverCrisis; any new or imported account is the same).
@@ -67,6 +70,16 @@ def _is_ours(path, saves_root):
     except OSError: return False
 
 
+def _other_ecrs(path):
+    """Where a junction goes that another copy of ECR made, or None: <that copy>\\accounts\\<account>\\GameSave (saves\\ in
+    older versions). Read from the link itself, as what it points to may be gone."""
+    if not os.path.isjunction(path): return None
+    try: target = os.readlink(path)
+    except OSError: return None
+    if target.startswith("\\\\?\\"): target = target[4:]
+    return target if re.search(r"\\(accounts|saves)\\\d+\\GameSave\\?$", target, re.I) else None
+
+
 def attached(home, saves_root):
     """True while a server has the game's GameSave pointed into saves\\ (so a switch of account re-points it)."""
     try: gs = game_save_dir(home); return bool(gs) and _is_ours(gs, saves_root)
@@ -81,11 +94,14 @@ def attach(home, saves_root, uid):
     target = os.path.join(saves_root, str(uid), "GameSave"); os.makedirs(target, exist_ok=True)
     parent = os.path.dirname(gs); os.makedirs(parent, exist_ok=True)
     parked = os.path.join(parent, PARKED)
+    other = None
     if _is_ours(gs, saves_root):
         if os.path.realpath(gs).lower() == os.path.realpath(target).lower():
             seeded = seed_sign_in(target, _donors(saves_root, parked))
             return f"local save: GameSave already this account's ({uid})" + (f"; sign-in copied from {seeded}" if seeded else "")
         _unlink_junction(gs)               # a junction: removes the link only, its folder stays
+    elif other := _other_ecrs(gs):
+        _unlink_junction(gs)               # only one server runs at a time, so it is a left-over
     elif os.path.lexists(gs):
         if os.path.lexists(parked): return f"local save: {parked} is already there, so GameSave was left as it is (move one of them away)"
         os.rename(gs, parked)
@@ -93,6 +109,7 @@ def attach(home, saves_root, uid):
     _winapi.CreateJunction(target, gs)
     seeded = seed_sign_in(target, _donors(saves_root, parked))
     return (f"local save: GameSave -> saves\\{uid}\\GameSave" + (f" (the real one waits as {PARKED})" if os.path.lexists(parked) else "")
+            + (f"; replaced the link another copy of ECR left, to {other}" if other else "")
             + (f"; sign-in copied from {seeded}" if seeded else ""))
 
 
