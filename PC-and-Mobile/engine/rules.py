@@ -396,6 +396,10 @@ def user_title(st, req, ctx):
     except Exception as e:
         print(f'stage copies heal failed for {st.user_id}: {e!r}')
     try:
+        _skip_all_heal(st)
+    except Exception as e:
+        print(f'skip all heal failed for {st.user_id}: {e!r}')
+    try:
         _weapon_upgrade_missions_heal(st)
     except Exception as e:
         print(f'weapon upgrade missions heal failed for {st.user_id}: {e!r}')
@@ -448,6 +452,10 @@ def user_title(st, req, ctx):
         _story_entry_heal(st)
     except Exception as e:
         print(f'story entry heal failed for {st.user_id}: {e!r}')
+    try:
+        _guild_mock_entry_heal(st)
+    except Exception as e:
+        print(f'guild mock battle heal failed for {st.user_id}: {e!r}')
     try:
         _event_story_missions_heal(st)
     except Exception as e:
@@ -2417,6 +2425,7 @@ def event_solo_battle_end(st, req, ctx):
             if (first or _daily_first(o_stage or stage, row)) and stage and stage[7]:
                 grant_reward_set(st, tx, stage[7], 1, body.battle_result.first_reward_infos)
                 _battle_first_to_gifts(st, tx, ctx, body.battle_result.first_reward_infos)
+            _skip_all_sync(st, tx, now)
             if first:
                 _award_sync(st, tx)
             if stage:
@@ -2793,8 +2802,10 @@ def _wish_picks(st, wish_id):
             out.append(w)
     return out
 
-def _wish_hit(gacha_id, lot, rows):
-    t = _wish_tables()['target'].get((gacha_id, lot), 0)
+def _wish_hit(gacha_id, lot, rows, count):
+    """Whether a 5★ roll is one of the `count` wish list weapons. The table's rate is for each of them, not the list: 5 at
+    1% and every other weapon's own rate add up to the banner's 7.5% (and on the guaranteed lots to 99.69%)."""
+    t = _wish_tables()['target'].get((gacha_id, lot), 0) * count
     p5 = sum((r[3] for r in rows if r[2] == 3))
     return t > 0 and p5 > 0 and (random.random() < min(1.0, t / p5))
 _STAMP = {}
@@ -2968,7 +2979,7 @@ def gacha_draw(st, req, ctx):
                 rows = _lot_rows('m_auto_gacha_rarity_lot_probability', lot, *groups) or rows
             rarity = _roll(rows, 3)[2]
             wid = _pick_weapon(rarity, wrows, prows, featured)
-            if rarity == 3 and wishes and (not (g and g[0] == 'weapon')) and _wish_hit(gacha_id, lot, rows):
+            if rarity == 3 and wishes and (not (g and g[0] == 'weapon')) and _wish_hit(gacha_id, lot, rows, len(wishes)):
                 wid = random.choice(wishes)
             if g and g[0] == 'weapon':
                 wid = g[1]
@@ -5524,6 +5535,8 @@ def battle_skip(st, req, ctx):
     q = req.post_pvt_battle_skip
     if q.battle_type == DAILY_QUEST:
         return daily_quest_skip(st, req, ctx)
+    if q.battle_type == EVENT_SOLO and _is_skip_all(q.target_id):
+        return skip_all(st, ctx)
     if q.battle_type not in (AREA_SOLO, EVENT_SOLO):
         raise NotImplementedError(f'battle/skip type {q.battle_type}')
     last = st.one('user_battle_entry_list')
@@ -5589,6 +5602,119 @@ def battle_skip(st, req, ctx):
     out.post_pvt_battle_skip.CopyFrom(body)
     return out
 HANDLERS['/api/pvt/battle/skip'] = battle_skip
+
+# Skip all: the first line of the Skip Battle > Event list (engine/cards.py build_skip_all) skips every quest the list
+# offers now, whatever its event. Each one goes through battle_skip as a press of its own Skip would (daily count,
+# missions, drops); the answer is one result with the rewards merged by item. The line's user row is the server's: rank S
+# as soon as one of the quests has it (the list shows nothing less), and its one try used while no quest has a run left.
+_SKIP_ALL = {}
+
+def _skip_all_members():
+    """The (event, area, stage) rows the skip-all line can cover, in list order; () when the tables have no line."""
+    from engine import cards
+    stages = md('m_event_solo_battle')
+    if _SKIP_ALL.get('src') is not stages:
+        members = cards.skip_all_members(md('m_event_base'), md('m_event_solo_area_group'), md('m_event_solo_area'),
+                                         stages) if any(s[0] == cards.SKIP_ALL for s in stages) else ()
+        _SKIP_ALL.clear()
+        _SKIP_ALL.update(src=stages, members=members, line=cards.SKIP_ALL if members else None)
+    return _SKIP_ALL['members']
+
+def _is_skip_all(stage_id):
+    return bool(_skip_all_members()) and stage_id == _SKIP_ALL['line']
+
+def _skip_all_state(st, now):
+    """(any quest is on the Skip Battle list, the ids that still have a run)."""
+    T = st.tables['user_event_solo_battle_list']
+    listed, left, taken = False, [], set()
+    for event, area, s in _skip_all_members():
+        row = T.get((s[0],))
+        if not row or row.high_rank_type != RANK_S or not _condset_ok(event[5], now) or not _condset_ok(area[4], now):
+            continue
+        listed = True
+        original = _stage_copies().get(s[0], s[0])
+        if original in taken:                          # a stage and its copy share the day's tries
+            continue
+        taken.add(original)
+        period = reset_period(s[12], now)
+        used = max((r.challenge_count for r in (T.get((i,)) for i in [s[0]] + _stage_partners(s[0]))
+                    if r and reset_period(s[12], r.last_challenge_reset_datetime) == period), default=0)
+        if not s[11] or used < s[11]:
+            left.append(s[0])
+    return listed, left
+
+def _skip_all_sync(st, tx, now):
+    """Bring the skip-all line's row up to date; True when it changed."""
+    if not _skip_all_members():
+        return False
+    line = _SKIP_ALL['line']
+    listed, left = _skip_all_state(st, now)
+    row = st.get('user_event_solo_battle_list', line)
+    if not listed and not row:
+        return False
+    row = row or st.new_row('user_event_solo_battle_list', event_solo_battle_id=line)
+    reset = _stage(line)[12]
+    used = row.challenge_count if reset_period(reset, row.last_challenge_reset_datetime) == reset_period(reset, now) else 0
+    want = 0 if left else 1
+    if row.high_rank_type == RANK_S and row.total_win_count and used == want:
+        return False
+    row.total_win_count, row.high_rank_type = 1, RANK_S
+    row.challenge_count, row.last_challenge_reset_datetime = want, now
+    tx.upsert('user_event_solo_battle_list', row)
+    return True
+
+def _skip_all_heal(st):
+    if not _skip_all_members():
+        return False
+    with st.transaction('skip all: the Skip Battle line') as tx:
+        return _skip_all_sync(st, tx, now_ms())
+
+def skip_all(st, ctx):
+    todo = _skip_all_state(st, now_ms())[1]
+    out, done, failed = None, [], []
+    for sid in todo:
+        one = P.Command_ApiNetwork_Api_ApiRequest()
+        one.post_pvt_battle_skip.battle_type = EVENT_SOLO
+        one.post_pvt_battle_skip.target_id = sid
+        try:
+            r = _SKIP_ONE(st, one, ctx)
+        except Exception as e:
+            failed.append((sid, e))
+            continue
+        done.append(sid)
+        if out is None:
+            out = r
+            continue
+        out.common.MergeFrom(r.common)                 # every row update, in order
+        body, new = out.post_pvt_battle_skip, r.post_pvt_battle_skip
+        before = [P.Command_Entity_UserCharacter.FromString(c.SerializeToString())
+                  for c in body.battle_result.before_user_characters]
+        before_exp = body.before_exp
+        del body.battle_result.after_user_characters[:]
+        if new.battle_result.HasField('memoria_fragment_obtain_info'):
+            body.battle_result.ClearField('memoria_fragment_obtain_info')
+        del new.battle_result.normal_campaign_infos[:]
+        body.MergeFrom(new)                            # lists add up, single values take the newest
+        body.before_exp = before_exp
+        del body.battle_result.before_user_characters[:]
+        body.battle_result.before_user_characters.extend(before)
+    print(f'skip all: {len(done)} of {len(todo)} skipped' + (f'; failed {failed!r}' if failed else ''))
+    if out is None:
+        if failed:
+            raise failed[0][1]
+        with st.transaction('battle/skip') as tx:      # nothing left: the list the game showed was an old one
+            _skip_all_sync(st, tx, now_ms())
+        body = P.Command_ApiNetwork_Api_PostPvtBattleSkipResponse()
+        body.battle_result.SetInParent()
+        status = st.one('user_status_list')
+        body.before_exp = body.after_exp = status.exp if status else 0
+        return _resp(tx, 'post_pvt_battle_skip', body)
+    body = out.post_pvt_battle_skip
+    for field in body.battle_result.DESCRIPTOR.fields:
+        if field.message_type is P.Command_Entity_RewardInfo.DESCRIPTOR and field.is_repeated:
+            _merge_infos(getattr(body.battle_result, field.name))
+    _merge_infos(body.event_bonus_reward_infos)
+    return out
 _OFFLINE_RECIPE = {}
 
 def _offline_recipe():
@@ -6953,6 +7079,22 @@ def _story_title_events_heal(st):
     print(f'story title events heal: {st.user_id} {n} event episode(s)')
     return n
 
+def _guild_mock_entry_heal(st):
+    """A Guild mock battle cut off before its practice/end (a phone call, the game closed) leaves the last battle entry
+    (user_battle_entry_list) a Guild Ranking battle still at Start. After the title screen the game tries to resume it,
+    calls nothing, and waits forever with the music playing (seen 2026-12-16 on a Galaxy A16). A mock battle has nothing
+    to resume, so at login it is ended, as practice/end would have. -> 1 when one was ended"""
+    e = st.one('user_battle_entry_list')
+    if (e is None or e.battle_type != P.Command_Enums_BattleType.Value('Command_Enums_BattleType_GuildRanking')
+            or e.battle_progress_type != P.Command_Enums_BattleProgressType.Value('Command_Enums_BattleProgressType_Start')):
+        return 0
+    with st.transaction('guild battle: unfinished mock battle ended') as tx:
+        e.battle_progress_type = P.Command_Enums_BattleProgressType.Value('Command_Enums_BattleProgressType_End')
+        tx.upsert('user_battle_entry_list', e)
+    print(f'guild mock battle heal: {st.user_id} battle {e.battle_id} ended (left unfinished)')
+    return 1
+
+
 def _story_entry_heal(st):
     """The last story episode entered (user_episode_entry_list, and the Story dungeon's content_id) may be one the Story
     titles no longer build, such as the crossovers' old "Entrance" 88901000 (engine/storytitles.py). Home looks it up
@@ -7763,7 +7905,28 @@ def transfer_info(st, req, ctx):
     b.SetInParent()
     b.paid_stone_count = next((s.count for s in st.other_info.user_stone_list if s.stone_id == 1), 0) if st.other_info else 0
     return r
-HANDLERS.update({'/api/pvt/notice/check': notice_check, '/api/pvt/highwind/top': _empty('post_pvt_highwind_top'), '/api/pvt/personal/message/list': _empty('post_pvt_personal_message_list'), '/api/pvt/store/purchase/restart/steam': _empty('post_pvt_store_purchase_restart_steam'), '/api/pvt/log/send': _empty('post_pvt_log_send'), '/api/inquiry/log/send': inquiry_log_send, '/api/pvt/transfer/info': transfer_info})
+RT_KEY_ITEM = 29
+
+def highwind_top(st, req, ctx):
+    """The Highwind screen. The key items Square marked IsAutoProvide (m_highwind_key_item col 4: the "Secrets of" and
+    "Will of" weapon skill books, Camaraderie Earrings, Champion Belt, Talisman) are given here, as the original server
+    did: its reply lists them (HighwindKeyItemAutoProvideRewardInfos) and the game shows them as received. One with a
+    start time (col 3) waits for it. Only players who reach the screen, that is who have the Highwind, get them."""
+    body = P.Command_ApiNetwork_Api_PostPvtHighwindTopResponse()
+    now = now_ms()
+    with st.transaction('highwind/top') as tx:
+        for k in md('m_highwind_key_item'):
+            if not k[4] or (k[3] and k[3] > now) or st.get('user_highwind_key_item_list', k[0]) is not None:
+                continue
+            tx.upsert('user_highwind_key_item_list', st.new_row('user_highwind_key_item_list', highwind_key_item_id=k[0],
+                                                                  get_datetime=now, rank_upgrade_type=1))
+            ri = body.highwind_key_item_auto_provide_reward_infos.add()
+            ri.reward_type, ri.target_id, ri.count = RT_KEY_ITEM, k[0], 1
+    if body.highwind_key_item_auto_provide_reward_infos:
+        print(f'highwind top: {st.user_id} given {len(body.highwind_key_item_auto_provide_reward_infos)} key item(s)')
+    return _resp(tx, 'post_pvt_highwind_top', body)
+
+HANDLERS.update({'/api/pvt/notice/check': notice_check, '/api/pvt/highwind/top': highwind_top, '/api/pvt/personal/message/list': _empty('post_pvt_personal_message_list'), '/api/pvt/store/purchase/restart/steam': _empty('post_pvt_store_purchase_restart_steam'), '/api/pvt/log/send': _empty('post_pvt_log_send'), '/api/inquiry/log/send': inquiry_log_send, '/api/pvt/transfer/info': transfer_info})
 
 def _deny(add):
     field = 'post_pvt_user_deny_add' if add else 'post_pvt_user_deny_remove'
@@ -8730,7 +8893,7 @@ def _pr_counts(path, req):
         bt = req.post_pvt_battle_skip.battle_type
         if bt == _BT_AREA:
             return {'SoloBattleClearCount': 2, 'ConsumptionStaminaBattleClearCount': 2}
-        if bt == _BT_EVENT:
+        if bt == _BT_EVENT and not _is_skip_all(req.post_pvt_battle_skip.target_id):   # those count one by one
             return {'SoloBattleClearCount': 2}
     return {}
 
@@ -8755,6 +8918,7 @@ def _pr_wrap(fn, path):
     if hasattr(fn, 'unlocked'):
         h.unlocked = fn.unlocked
     return h
+_SKIP_ONE = _pr_wrap(battle_skip, '/api/pvt/battle/skip')          # one quest of a skip-all, counted like a press
 for _p in ('/api/pvt/area/solo/battle/end', '/api/pvt/event/solo/battle/end', '/api/pvt/battle/skip'):
     if _p in HANDLERS:
         HANDLERS[_p] = _pr_wrap(HANDLERS[_p], _p)

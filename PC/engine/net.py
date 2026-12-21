@@ -101,7 +101,7 @@ class Data:
         with timed('story_titles'):
             try:    # Story titles and Daily Shop art, built from the native UI bundles
                 from engine import masterdata_patches, storyart
-                recipe, copies = masterdata_patches.story_titles(HOME)
+                recipe, copies = masterdata_patches.story_titles(HOME, after_live_data=True)
                 self.registry = storyart.extend(self.registry, HOME, recipe, copies, log)
             except Exception as e: log.error("story/shop artwork: asset lists left as they were (%r)", e)
         before_restoring = self.registry.catalogs
@@ -115,11 +115,9 @@ class Data:
         from engine import optional_costumes
         with timed('outfit_lists'):
             self.registry = optional_costumes.extend(self.registry, HOME, log)
-        from engine import costume_poc, kh_buster_sword
-        with timed('weapon_lists'):
-            for pack in costume_poc.WEAPON_PACKS:
-                definition = None if pack == kh_buster_sword.PACK_ID else costume_poc.get_pack(pack)
-                self.registry = kh_buster_sword.extend(self.registry, HOME, log, definition=definition)
+        from engine import kh_buster_sword
+        with timed('weapon_lists'):          # every weapon in one pass over each list
+            self.registry = kh_buster_sword.extend_all(self.registry, HOME, log)
         self.settings = settings(HOME)
         log.info("files: client cache %s", 'on' if self.settings['steam_cache'] else 'off')
         if not self.registry.catalogs:

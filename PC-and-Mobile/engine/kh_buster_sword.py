@@ -279,17 +279,23 @@ def apply_recipe(root, recipe, rebalance_changes=(), definition=None):
     })
 
 
-def _templates(raw, definition=None, *, entries=None):
+def _wanted(definition=None, entries=None):
+    """(the stock templates a weapon copies, those and the names it gives its copies)."""
     own = _definition(definition)
-    from engine import storyart
-
     routes = own.ROUTES if entries is None else {entry['template']: entry['name'] for entry in entries}
     supplemental = getattr(own, 'SUPPLEMENTAL_DEPENDENCIES', {})
     extra = {dependency for template in routes for dependency in supplemental.get(template, ())}
     required = routes.keys() | extra
-    templates, top = storyart._entries(raw, required.union(routes.values()))
+    return required, required.union(routes.values())
+
+
+def _templates(raw, definition=None, *, entries=None):
+    from engine import storyart
+
+    required, wanted = _wanted(definition, entries)
+    templates, top = storyart._entries(raw, wanted)
     if templates.keys() != required:
-        raise ValueError(f'{own.NAME}: the active asset list is missing weapon templates or already uses a custom asset name')
+        raise ValueError(f'{_definition(definition).NAME}: the active asset list is missing weapon templates or already uses a custom asset name')
     return templates, top
 
 
@@ -303,47 +309,108 @@ def _write(path, contents):
         staging.unlink(missing_ok=True)
 
 
-def _revision(folder, catalog, fingerprint, definition=None):
+def _revision(folder, platform_id, base, fingerprint, definition=None):
+    """The list's revision with this weapon added to a list at revision base."""
     own = _definition(definition)
-    path = folder / f'{catalog.platform_id}-revision.json'
+    path = folder / f'{platform_id}-revision.json'
     if (folder.parent / own.KNOWN).is_file():
-        path = folder.parent / f'{own.REVISIONS}-{catalog.platform_id}.json'
+        path = folder.parent / f'{own.REVISIONS}-{platform_id}.json'
     try:
         old = json.loads(path.read_bytes())
     except FileNotFoundError:
         old = {}
-    if old.get('base') == catalog.revision and old.get('fingerprint') == fingerprint:
+    if old.get('base') == base and old.get('fingerprint') == fingerprint:
         return old['revision']
-    revision = max(catalog.revision, old.get('revision', 0)) + 1
+    revision = max(base, old.get('revision', 0)) + 1
     if revision >= 2 ** 31:
         raise ValueError(f'{own.NAME}: asset list revision out of range')
-    _write(path, json.dumps({'base': catalog.revision, 'fingerprint': fingerprint, 'revision': revision}).encode())
+    _write(path, json.dumps({'base': base, 'fingerprint': fingerprint, 'revision': revision}).encode())
     return revision
+
+
+class _Lists:
+    """The asset lists while weapons are added to them, one after another. Each list is read once for all of them:
+    its templates and highest entry id are found in one pass, and the list is put together and checked once at the
+    end. Reading and checking it again for every weapon took about 3 s each on a tablet (start-up timing:
+    weapon_lists). The lists that come out are byte for byte the ones adding the weapons one at a time gives."""
+
+    def __init__(self, registry, definitions):
+        self.start = registry
+        self.used = set(registry.objects)
+        self.names = set().union(*(_wanted(definition)[1] for definition in definitions))
+        self.lists = {}         # ident: _List
+
+    def templates(self, catalog, definition, entries):
+        from engine import storyart
+
+        state = self.lists.get(catalog.platform_id)
+        if state is None:
+            found, top = storyart._entries(catalog.data, self.names)
+            state = self.lists[catalog.platform_id] = _List(found, top, catalog.revision)
+        required, wanted = _wanted(definition, entries)
+        templates = {name: state.found[name] for name in wanted if name in state.found}
+        if templates.keys() != required or wanted & state.names:
+            raise ValueError(f'{_definition(definition).NAME}: the active asset list is missing weapon templates or '
+                             'already uses a custom asset name')
+        return templates, state.top
+
+    def registry(self):
+        from engine import catalogs, storyart
+
+        changed = {ident: state for ident, state in self.lists.items() if state.added}
+        if not changed:
+            return self.start
+        lists = dict(self.start.catalogs)
+        for ident, state in changed.items():
+            catalog = lists[ident]
+            raw = storyart._set_revision(catalog.data, state.revision) + b''.join(state.added)
+            lists[ident] = catalogs.Catalog(ident, catalog.label, raw, *catalogs.inspect_catalog(raw))
+        return catalogs.CatalogRegistry(lists)
+
+
+class _List:
+    def __init__(self, found, top, revision):
+        self.found, self.top, self.revision = found, top, revision
+        self.added = []         # each weapon's entries, encoded
+        self.names = set()      # the names they were given
 
 
 def extend(registry, root, log, definition=None):
     """Add the installed weapon bundles to the corresponding native catalogs."""
+    return extend_all(registry, root, log, [definition])
+
+
+def extend_all(registry, root, log, definitions=None):
+    """extend() for each weapon in turn (definitions: every weapon pack, in costume_poc.WEAPON_PACKS order)."""
+    from engine import costume_poc
+
+    if definitions is None:
+        definitions = [None if pack == PACK_ID else costume_poc.get_pack(pack) for pack in costume_poc.WEAPON_PACKS]
+    lists = _Lists(registry, definitions)
+    for definition in definitions:
+        _add(lists, root, log, definition)
+    return lists.registry()
+
+
+def _add(lists, root, log, definition):
     own = _definition(definition)
     packs = _configured_packs(root, definition)
     if not packs:
-        return registry
-    from engine import catalogs, costume_poc, files, storyart
+        return
+    from engine import costume_poc, files, storyart
 
     if costume_poc.stock_problem(root, pack=own.PACK_ID):
-        return registry
+        return
+    catalogs_used = [catalog for catalog in lists.start.catalogs.values() if catalog.platform in packs]
     try:
-        templates_by_platform = {
-            catalog.platform: _templates(catalog.data, definition, entries=packs[catalog.platform][1])
-            for catalog in registry.catalogs.values() if catalog.platform in packs
-        }
+        templates_by_platform = {catalog.platform: lists.templates(catalog, definition, packs[catalog.platform][1])
+                                 for catalog in catalogs_used}
     except ValueError as error:
         log.warning('%s: using stock visuals (%s)', own.TITLE, error)
-        return registry
-    lists = dict(registry.catalogs)
-    used = set(registry.objects)
-    for ident, catalog in registry.catalogs.items():
-        if catalog.platform not in packs:
-            continue
+        return
+    used = lists.used
+    for catalog in catalogs_used:
+        state = lists.lists[catalog.platform_id]
         folder, entries, payloads, fingerprint = packs[catalog.platform]
         templates, top = templates_by_platform[catalog.platform]
         ids = {entry['template']: top + index for index, entry in enumerate(entries, 1)}
@@ -371,9 +438,8 @@ def extend(registry, root, log, definition=None):
                          if stock_ids[dep] not in existing_deps)
             parts.append((9, 0, 1))  # Octo ADD
             added.append((field, 2, storyart._encode(parts)))
-        revision = _revision(folder, catalog, fingerprint, definition)
-        raw = storyart._set_revision(catalog.data, revision) + storyart._encode(added)
-        lists[ident] = catalogs.Catalog(ident, catalog.label, raw, *catalogs.inspect_catalog(raw))
-        log.info('%s: %d %s weapon assets at revision %d', own.TITLE, len(added), catalog.platform, revision)
-    return catalogs.CatalogRegistry(lists)
-
+        state.revision = _revision(folder, catalog.platform_id, state.revision, fingerprint, definition)
+        state.added.append(storyart._encode(added))
+        state.top = max(state.top, *ids.values())
+        state.names.update(entry['name'] for entry in entries)
+        log.info('%s: %d %s weapon assets at revision %d', own.TITLE, len(added), catalog.platform, state.revision)

@@ -19,6 +19,7 @@ told by the recipe (engine/data/masterdata-patches.json):
   Critical Threat cards are hidden (their fights stay on the Critical Threats list card as copies).
 - "summon_ex": harder Trial of the Summons levels past the game's last (EX 3): copies of a stock level's fight with
   the enemies at a higher level, their stats at that level from a level row of their own.
+- "legendary_percent": the Legendary (Ultimate) weapons' rate on every draw that has them (build_legendary_rate).
 
 Each builder writes its rows into the tables and its names into Build.names in one pass. The list layout comes from
 the page a card borrows (m_event_base col 20 EventDetailId stays the page's; cols 12 and 25, the tile and the art
@@ -1136,14 +1137,118 @@ def build_card_order(b):
         events[cid][2] = first - len(order) + position
 
 
+# ---------------------------------------------------------------- Skip Battle: skip all
+# The game's Skip Battle > Event list has a section per shown event, lowest event id first (those with runs left ahead of
+# the rest), and in it a line per stage of a shown area that can be skipped (m_event_solo_battle col 28) and was won at
+# rank S: areas first to last, the stages of one last to first. Unlike an event's own page it never reads a stage's
+# display condition. So the "skip all" line is a stage with a never-true display condition, placed to come first in the
+# first section: on the Skip Battle list, not on the event's page. engine/rules.py skip_all does the skipping and keeps
+# the line's user row.
+SKIP_ALL = 9941999       # in the Critical Threats card's own range, which no fight uses (copies keep their events' ids)
+SKIP_ALL_NAME = 'Skip all available quests below'
+
+
+def skip_all_members(events, groups, areas, stages):
+    """[(event row, area row, stage row)] the skip-all line can cover, in the Skip Battle list's order: every stage the
+    game can skip that costs no stamina and no item, under an event that isn't hidden."""
+    shown = {e[0]: e for e in events if e[5] != HIDDEN}
+    event_of = {g[0]: shown[g[1]] for g in groups if g[1] in shown}
+    area_of = {a[0]: a for a in areas if a[1] in event_of}
+    found = [(event_of[area_of[s[2]][1]], area_of[s[2]], s) for s in stages
+             if s[2] in area_of and len(s) > 28 and s[28] and not s[8] and not s[17] and s[0] != SKIP_ALL]
+    return sorted(found, key=lambda m: (m[0][0], m[1][2], -m[2][4], m[2][0]))
+
+
+def build_skip_all(b):
+    if not b.recipe.get('skip_all'):
+        return
+    b.need('skip all', 'm_event_base', 'm_event_solo_area_group', 'm_event_solo_area', 'm_event_solo_battle')
+    stages = b.tables['m_event_solo_battle']
+    members = skip_all_members(b.tables['m_event_base'], b.tables['m_event_solo_area_group'],
+                               b.tables['m_event_solo_area'], stages)
+    if not members:
+        raise incomplete('no stage can be skipped for the skip-all line')
+    if any(s[0] == SKIP_ALL for s in stages):
+        raise conflict(f'skip-all stage {SKIP_ALL} is already used')
+    row = list(members[0][2])
+    row[0], row[3] = SKIP_ALL, 0
+    row[4] = max(s[4] for s in stages if s[2] == row[2]) + 1
+    row[6], row[7] = 1, 0                              # no drops and no first-clear reward of its own
+    row[9], row[10] = HIDDEN, 0
+    row[11] = 1                                        # ChallengeCountMax: greyed out once the day's quests are done
+    row[13] = text_id('stage', SKIP_ALL)
+    row[16:23] = [0] * 7
+    row[23:28] = [0, 0, False, 0, 0]
+    stages.append(row)
+    b.name('m_event_solo_battle', 'stage', SKIP_ALL, SKIP_ALL_NAME)
+
+
 def build_reunion_towers(b):
     from engine import reunion_towers              # imports this module's helpers
     reunion_towers.build(b)
 
 
+# ---------------------------------------------------------------- draws: the Legendary rate
+RARITY_ODDS = 'm_auto_gacha_rarity_lot_probability'      # lot group, lot, rarity, weight, percent text
+WEAPON_ODDS = 'm_auto_gacha_weapon_probability'          # weapon set, lot, rarity, weapon, weight, 0, percent text
+WISH_WEAPON_ODDS = 'm_auto_gacha_wish_weapon_probability'    # gacha, weapon set, lot, weapon, weight, 0, percent text
+WISH_TARGET_ODDS = 'm_auto_gacha_wish_target_probability'    # gacha, weapon set, lot, weight, percent text
+LEGENDARY, FIVE_STAR, ALL_ODDS = 101, 3, 10 ** 9
+
+
+def build_legendary_rate(b):
+    """Set the Legendary rate on every lot that can roll one, beside the lots that give nothing else. The other rarities
+    make room: the lot's lowest one (3★ on a plain roll, 5★ on a guaranteed one). The rates of single weapons and of the
+    wish list follow their rarity, so the rates screen still adds up."""
+    percent = b.recipe.get('legendary_percent')
+    if not percent:
+        return
+    b.need('the Legendary rate', RARITY_ODDS, WEAPON_ODDS, WISH_WEAPON_ODDS, WISH_TARGET_ODDS)
+    lots = {}
+    for row in b.tables[RARITY_ODDS]:
+        lots.setdefault((row[0], row[1]), {})[row[2]] = row
+    scale = {}                                         # (lot group, lot, rarity) -> new rate / old rate
+    for (group, lot), rows in lots.items():
+        if LEGENDARY not in rows or len(rows) == 1:
+            continue
+        legendary, lowest = rows[LEGENDARY], rows[min(rows)]
+        target = round(percent * ALL_ODDS / 100)
+        for row, weight in ((lowest, lowest[3] + legendary[3] - target), (legendary, target)):
+            if weight <= 0:
+                raise ValueError(f'legendary_percent {percent} leaves no room in lot group {group}')
+            scale[group, lot, row[2]] = weight / row[3]
+            row[3], row[4] = weight, f'{weight / 10_000_000:.5f}'
+
+    gachas = {row[0]: row for row in b.source('m_gacha')}
+    steps = {row[0]: row[1] for row in b.source('m_gacha_step_group')}
+    by_set, by_gacha = {}, {}                          # weapon set, gacha -> the lot groups it is drawn with
+    for step in b.source('m_gacha_step'):
+        gacha = gachas.get(steps.get(step[3]))
+        if not gacha:
+            continue
+        group = step[15] or gacha[25]
+        by_gacha.setdefault(gacha[0], set()).add(group)
+        for weapons in (step[16] or gacha[26], step[18] or gacha[28]):
+            by_set.setdefault(weapons, set()).add(group)
+
+    def follow(table, groups, lot, rarity, weight):
+        for row in b.tables[table]:
+            factors = {scale.get((group, row[lot], rarity(row)), 1) for group in groups.get(row[0], ())}
+            if factors in (set(), {1}):
+                continue
+            if len(factors) > 1:
+                raise ValueError(f'{table}: {row[0]} is drawn at more than one Legendary rate')
+            row[weight] = round(row[weight] * factors.pop())
+            row[-1] = f'{row[weight] / 10_000_000:.5f}'
+
+    follow(WEAPON_ODDS, by_set, 1, lambda row: row[2], 4)
+    follow(WISH_WEAPON_ODDS, by_gacha, 2, lambda row: FIVE_STAR, 4)
+    follow(WISH_TARGET_ODDS, by_gacha, 2, lambda row: FIVE_STAR, 3)
+
+
 BUILDERS = (build_list_cards, build_guild_card, build_escalation_cards, build_coop_solo, build_coop_card,
             build_event_towers, build_victory_draws, build_mission_tabs, build_card_order, build_summon_ex,
-            build_reunion_towers)
+            build_reunion_towers, build_skip_all, build_legendary_rate)
 
 
 def build(recipe, source, tables):

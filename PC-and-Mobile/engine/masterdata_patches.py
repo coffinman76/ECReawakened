@@ -1179,6 +1179,9 @@ def check_tables(root, files):
     _remember(root, 'checked', digest)
 
 
+_START_RECIPE = {}      # {home: the recipe ensure_live_data last built or checked the live data with}
+
+
 def ensure_live_data(root):
     """Return True if live data was rebuilt; False when valid live is retained.
 
@@ -1198,6 +1201,7 @@ def _ensure_live_data(root):
     timed = startup_timing.stage
     with timed('recipe'):
         recipe = _load_recipe(root)
+    _START_RECIPE[root] = copy.deepcopy(recipe)
     # Unchanged inputs and an intact live folder: the last build or check still holds.
     with timed('cache_decision') as stage:
         text_stock = Path(storage.path('gamedata', 'stock', 'language_catalog.enc', root=root, legacy_fallback=False)).parent
@@ -1288,11 +1292,15 @@ def _ensure_live(root, stock, live, recipe, inputs, marker, digest):
     return True
 
 
-def story_titles(root):
+def story_titles(root, after_live_data=False):
     """(recipe, {event scene dungeon: its Story copy}) for the startup artwork overlay.
-    The same copies the rebuild gives m_dungeon rows."""
+    The same copies the rebuild gives m_dungeon rows. after_live_data (a server start): use the recipe
+    ensure_live_data has just loaded, once, instead of loading it again (about 20 s on a tablet with many outfits
+    and weapons installed)."""
     root = Path(root).resolve()
-    recipe = _load_recipe(root)
+    recipe = _START_RECIPE.pop(root, None) if after_live_data else None
+    if recipe is None:
+        recipe = _load_recipe(root)
     if not storytitles.wanted(recipe):
         return recipe, {}
     stock = _safe_path(Path(storage.path('gamedata', 'stock', root=root, legacy_fallback=False)), root)

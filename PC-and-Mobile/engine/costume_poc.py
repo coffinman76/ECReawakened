@@ -26,7 +26,7 @@ from pathlib import Path
 # Pack identities and all gameplay definitions are reviewed local code. A remote
 # catalog can choose asset hashes, never a Python module, folder or gameplay ID.
 PACK_ID = 'sailor-barret'
-PACKS = (PACK_ID, 'alphreids-regalia', 'seventh-infantry-disguise', 'wall-market-matriarch', 'crimson-winged-soldier', 'lucia-academy', 'embodiment-of-darkness', 'wall-market-modest-dress', 'wall-market-charming-dress', 'wall-market-agile-dress', 'wall-market-alluring-dress', 'wall-market-minimalist-dress', 'wall-market-opulent-dress', 'tifa-gilded-rosa-gown', 'zack-seventh-high-rebel', 'vincent-clockwork-gunman', 'cid-highwind-legacy', 'cloud-seventh-infantry-captain', 'tifa-seventh-infantry-trooper', 'aerith-seventh-infantry-medic', 'matt-tactical-operator-armor', 'glenn-galactic-savior-armor', 'cait-sith-tri-elemental-puppet', 'angeal-soldier-first-class-white-wing', 'yuffie-crimson-shadow-shinobi', 'sephiroth-covert-operative-attire', 'sephiroth-yorha-type-51-attire', 'vincent-shinra-executive-attire', 'sephiroth-one-winged-angel', 'angeal-phantom-guardian', 'sephiroth-phantom-prodigy', 'yuffie-wro-scout-attire', 'yuffie-summer-orange', 'yuffie-undercover-operative', 'cloud-ocean-chocobo', 'zack-investigation-division-rogue', 'vincent-corel-outlaw', 'aerith-floral-delight', 'aerith-gilded-honeygirl', 'cid-enforcers-tailored-suit', 'cait-sith-fools-regalia')
+PACKS = (PACK_ID, 'alphreids-regalia', 'seventh-infantry-disguise', 'wall-market-matriarch', 'crimson-winged-soldier', 'lucia-academy', 'embodiment-of-darkness', 'wall-market-modest-dress', 'wall-market-charming-dress', 'wall-market-agile-dress', 'wall-market-alluring-dress', 'wall-market-minimalist-dress', 'wall-market-opulent-dress', 'tifa-gilded-rosa-gown', 'zack-seventh-high-rebel', 'vincent-clockwork-gunman', 'cid-highwind-legacy', 'cloud-seventh-infantry-captain', 'tifa-seventh-infantry-trooper', 'aerith-seventh-infantry-medic', 'matt-tactical-operator-armor', 'glenn-galactic-savior-armor', 'cait-sith-tri-elemental-puppet', 'angeal-soldier-first-class-white-wing', 'yuffie-crimson-shadow-shinobi', 'sephiroth-covert-operative-attire', 'sephiroth-yorha-type-51-attire', 'vincent-shinra-executive-attire', 'sephiroth-one-winged-angel', 'angeal-phantom-guardian', 'sephiroth-phantom-prodigy', 'yuffie-wro-scout-attire', 'yuffie-summer-orange', 'yuffie-undercover-operative', 'cloud-ocean-chocobo', 'zack-investigation-division-rogue', 'vincent-corel-outlaw', 'aerith-floral-delight', 'aerith-gilded-honeygirl', 'cid-enforcers-tailored-suit', 'cait-sith-fools-regalia', 'zack-honeybee-impresario', 'tifa-majestic-glamour', 'cloud-soldier-first-class', 'cloud-wild-surf', 'lucia-turks-marksman-attire', 'aerith-sector-5-sundress', 'angeal-turks-bulwark-suit', 'angeal-rhadoran-vanguard', 'glenn-chocobo-wrangler', 'matt-shinra-8-captains-uniform', 'matt-tactical-operatives-suit', 'matt-honeybee-cabaret-suit', 'lucia-crimson-regimental-coat', 'lucia-corel-gym-wear', 'zack-elite-public-security', 'angeal-kalm-innkeepers-attire')
 TITLE = 'Sailor Barret'
 FOLDER = 'costume-poc'
 BACKUP = '.costume-poc-backup'
@@ -39,7 +39,7 @@ REWARD_TEMPLATE = 1002002
 CONSUMPTION = 200000210001  # One standard 5-star Gear Voucher (item 21).
 RARITY = 5
 
-WEAPON_PACKS = ('bandaged-blade', 'twin-stinger-cloud', 'twin-stinger-zack', 'crescent-sickle', 'excalipoor', 'resounding-megaphone', 'iron-megaphone', 'sailors-hook', 'iwatooshi', 'executives-shotgun', 'wall-market-double-barrel', 'savage-dagger')
+WEAPON_PACKS = ('bandaged-blade', 'twin-stinger-cloud', 'slipstream-saber', 'twin-stinger-zack', 'crescent-sickle', 'excalipoor', 'bandits-scimitar', 'resounding-megaphone', 'iron-megaphone', 'gilded-papillon', 'riot-suppressor', 'renos-em-rod', 'sailors-hook', 'iwatooshi', 'executives-shotgun', 'wall-market-double-barrel', 'savage-dagger', 'cacstar', 'rekka')
 
 
 def get_pack(pack=None):
@@ -165,6 +165,54 @@ def get_pack(pack=None):
     if pack == 'cait-sith-fools-regalia':
         from engine import fools_regalia
         return fools_regalia
+    if pack == 'zack-honeybee-impresario':
+        from engine import honeybee_impresario
+        return honeybee_impresario
+    if pack == 'tifa-majestic-glamour':
+        from engine import majestic_glamour
+        return majestic_glamour
+    if pack == 'cloud-soldier-first-class':
+        from engine import soldier_first_class
+        return soldier_first_class
+    if pack == 'cloud-wild-surf':
+        from engine import wild_surf
+        return wild_surf
+    if pack == 'lucia-turks-marksman-attire':
+        from engine import turks_marksman_attire
+        return turks_marksman_attire
+    if pack == 'aerith-sector-5-sundress':
+        from engine import sector_5_sundress
+        return sector_5_sundress
+    if pack == 'angeal-turks-bulwark-suit':
+        from engine import turks_bulwark_suit
+        return turks_bulwark_suit
+    if pack == 'angeal-rhadoran-vanguard':
+        from engine import rhadoran_vanguard
+        return rhadoran_vanguard
+    if pack == 'glenn-chocobo-wrangler':
+        from engine import chocobo_wrangler
+        return chocobo_wrangler
+    if pack == 'matt-shinra-8-captains-uniform':
+        from engine import shinra_8_captains_uniform
+        return shinra_8_captains_uniform
+    if pack == 'matt-tactical-operatives-suit':
+        from engine import tactical_operatives_suit
+        return tactical_operatives_suit
+    if pack == 'matt-honeybee-cabaret-suit':
+        from engine import honeybee_cabaret_suit
+        return honeybee_cabaret_suit
+    if pack == 'lucia-crimson-regimental-coat':
+        from engine import crimson_regimental_coat
+        return crimson_regimental_coat
+    if pack == 'lucia-corel-gym-wear':
+        from engine import corel_gym_wear
+        return corel_gym_wear
+    if pack == 'zack-elite-public-security':
+        from engine import elite_public_security
+        return elite_public_security
+    if pack == 'angeal-kalm-innkeepers-attire':
+        from engine import kalm_innkeepers_attire
+        return kalm_innkeepers_attire
     if pack == 'bandaged-blade':
         from engine import kh_buster_sword
         return kh_buster_sword
@@ -174,9 +222,24 @@ def get_pack(pack=None):
     if pack == 'excalipoor':
         from engine import excalipoor
         return excalipoor.PACK
+    if pack == 'bandits-scimitar':
+        from engine import bandits_scimitar
+        return bandits_scimitar.PACK
     if pack == 'resounding-megaphone':
         from engine import resounding_megaphone
         return resounding_megaphone.PACK
+    if pack == 'slipstream-saber':
+        from engine import slipstream_saber
+        return slipstream_saber.PACK
+    if pack == 'gilded-papillon':
+        from engine import gilded_papillon
+        return gilded_papillon.PACK
+    if pack == 'riot-suppressor':
+        from engine import riot_suppressor
+        return riot_suppressor.PACK
+    if pack == 'renos-em-rod':
+        from engine import renos_em_rod
+        return renos_em_rod.PACK
     if pack == 'iron-megaphone':
         from engine import iron_megaphone
         return iron_megaphone.PACK
@@ -195,6 +258,12 @@ def get_pack(pack=None):
     if pack == 'savage-dagger':
         from engine import savage_dagger
         return savage_dagger.PACK
+    if pack == 'cacstar':
+        from engine import cacstar
+        return cacstar.PACK
+    if pack == 'rekka':
+        from engine import rekka
+        return rekka.PACK
     if pack in WEAPON_PACKS:
         from engine import twin_stinger
         return twin_stinger.PACKS[pack]
