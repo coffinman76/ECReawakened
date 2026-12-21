@@ -529,6 +529,8 @@ def build_coop_card(b):
 # (m_event_multi_area via m_event_multi_battle col 23) are copied to the co-op card as solo areas. Extreme's ladders
 # get their own group and area category on the solo card and come first. As on Square's escalation pages, the card's
 # own section holds one battle episode per trial stage (the ladder area's stage without a BossChallengeId).
+# Each co-op area was locked until its event's trial stage was won. On the co-op card that locked every entry for a
+# player who had won none, and the game, which opens a page on its first unlocked entry, hung: they are all unlocked.
 def escalation_layout(b, spec):
     stock_events = {row[0]: row for row in b.source('m_event_base')}
     owner = {row[0]: row[1] for row in b.source('m_event_solo_area_group')}
@@ -642,13 +644,13 @@ def build_escalation_cards(b):
         b.name('m_event_solo_area_group', 'name', coop_id, spec['coop']['title'])
         ladder_of = {event_id: area for event_id, area in reversed(solo)}
         for position, (event_id, area) in enumerate(coop, 1):
-            coop_solo(b, event_id, area, coop_id * 1000 + position, live[ladder_of[event_id][0]], coop_id, position,
+            coop_solo(b, event_id, area[:5] + [0] + area[6:], coop_id * 1000 + position, live[ladder_of[event_id][0]], coop_id, position,
                       coop_id, dated(boss_label(b, stock_events[event_id], area, 1, False), event_id))
     else:
         multi = b.ids('m_event_multi_area')
         for position, (event_id, area) in enumerate(coop, 1):
             row = multi[area[0]]
-            row[1], row[2], row[3], row[4] = position, text_id('entry', coop_id * 1000 + position), coop_id, 0
+            row[1], row[2], row[3], row[4:6] = position, text_id('entry', coop_id * 1000 + position), coop_id, [0, 0]
             b.name('m_event_multi_area', 'entry', coop_id * 1000 + position,
                    dated(boss_label(b, stock_events[event_id], area, 1, False), event_id))
         for battle in b.tables['m_event_multi_battle']:

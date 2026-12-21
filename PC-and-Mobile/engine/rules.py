@@ -141,7 +141,24 @@ def login_bookkeeping(st):
     # Nothing fired them, so they never completed.
     with st.transaction('missions: login time windows') as tx:
         mission_event(st, tx, 'SetLoginAfterTime')
+        _guild_days_mission(st, tx, new_day)
     return new_day
+
+def _guild_days_mission(st, tx, new_day=False):
+    """ProgressGuildMembershipTotalLogin ("Total Days in a Guild", Camaraderie Earrings) was never counted: one per
+    game day the player logs in while in a guild. The first count is the days since they joined the guild they are in."""
+    if not _my_guild(st):
+        return
+    for m in _mt_index().get(MTYPE['ProgressGuildMembershipTotalLogin'], []):
+        row = st.get('user_mission_list', m[0])
+        if row is not None and row.progress_count:
+            days = int(bool(new_day))
+        else:
+            own = st.one('shared_guild_member_list')
+            joined = own.join_datetime if own is not None else 0
+            days = max(1, game_day(now_ms()) - game_day(joined) + 1) if joined else 1
+        mission_event(st, tx, 'ProgressGuildMembershipTotalLogin', days)
+        return
 
 def _login_day(st):
     t = now_ms()
@@ -8582,6 +8599,26 @@ _CRISIS_DUNGEONS = set()
 _OB_TOP = {}
 _MATERIA_TYPE = {}
 
+def _overboost(mw, ut, n):
+    """A weapon's Overboost for the missions: its upgrade count, or the top Rank once it is on the Limit track."""
+    if not _OB_TOP:
+        for r in md('m_weapon_upgrade_consumption'):
+            if r[1] == P.Command_Enums_WeaponUpgradeType_Rank:
+                _OB_TOP[r[0]] = max(_OB_TOP.get(r[0], 0), r[2])
+    return _OB_TOP.get(mw[15], 0) if mw and ut == P.Command_Enums_WeaponUpgradeType_Limit else n
+
+GUILD_EXCHANGE = 225            # m_shop_group
+GUILD_EXCHANGE_WEAPONS = 4      # the weapon group ProgressWeaponGroupUpgradeCollect names in m[5]
+_GUILD_WEAPONS = set()
+
+def _guild_weapons():
+    """The weapons sold in the Guild Exchange: its items named as a weapon (m_shop_item col 13 = m_weapon col 17)."""
+    if not _GUILD_WEAPONS:
+        shops = {s[0] for s in md('m_shop') if s[1] == GUILD_EXCHANGE}
+        names = {i[13] for i in md('m_shop_item') if i[1] in shops}
+        _GUILD_WEAPONS.update((w[0] for w in md('m_weapon') if w[17] in names))
+    return _GUILD_WEAPONS
+
 def _me_recount(st, tx, pre, post, fired, force=False):
     t = now_ms()
     idx = _mt_index()
@@ -8616,18 +8653,20 @@ def _me_recount(st, tx, pre, post, fired, force=False):
         # weapon counts) was never sent (#57). Overboost is upgrade_count while the weapon is on the Rank track; a weapon
         # on the Limit track has passed the top Rank (m_weapon_upgrade_consumption: Rank tops out at 10, the highest
         # threshold, Limit follows to 20, and weapon/limit/reset puts it back at the Rank top), so it counts as that.
-        if not _OB_TOP:
-            for r in md('m_weapon_upgrade_consumption'):
-                if r[1] == P.Command_Enums_WeaponUpgradeType_Rank:
-                    _OB_TOP[r[0]] = max(_OB_TOP.get(r[0], 0), r[2])
         bychar = {}
         for wid, (ut, n) in post['wob'].items():
             mw = mdx('m_weapon', 0).get((wid,))
-            ob = _OB_TOP.get(mw[15], 0) if mw and ut == P.Command_Enums_WeaponUpgradeType_Limit else n
-            bychar.setdefault(mw[2] if mw else 0, []).append(ob)
+            bychar.setdefault(mw[2] if mw else 0, []).append(_overboost(mw, ut, n))
         for m in idx.get(130, []):
             obs = bychar.get(m[5], ()) if m[5] else [x for v in bychar.values() for x in v]
             put(m, sum((1 for x in obs if x >= m[8])))
+    if (force or post['wob'] != pre.get('wob')) and 169 not in fired:
+        # "Guild Exchange <5 stars> Weapons Obtained" (WeaponGroupUpgradeCollect, m[5] = the weapon group, m[8] = the
+        # Overboost: 0, 5 or 10) was never sent, so Camaraderie Earrings stayed at 0. Overboost as for 130 above.
+        obs = [_overboost(mdx('m_weapon', 0).get((w,)), *post['wob'][w]) for w in _guild_weapons() if w in post['wob']]
+        for m in idx.get(169, []):
+            if m[5] == GUILD_EXCHANGE_WEAPONS:
+                put(m, sum((1 for x in obs if x >= m[8])))
     if force and 21 not in fired:
         # "Raise <weapon> to Lv. N" (AbsoluteWeaponLevel) only moved on an in-game enhance, so a weapon levelled or
         # added in the Account Editor never counted (#53). Same catch-up as AbsoluteCharacterLevel below.
@@ -8782,6 +8821,10 @@ def _me_post(path, st, req, resp, pre, fired):
                     pr.int_value = best
                     tx.upsert('user_play_record_list', pr)
         b = _me_battle_input(req) if path.endswith('/battle/end') else None
+        if b is not None and path == '/api/pvt/event/solo/battle/end':     # a fight on the Mock Guild Battles card
+            e = st.one('user_battle_entry_list')
+            if e is not None and any(r[3] == e.battle_id for r in md('m_event_guild_ranking_battle')):
+                _guild_damage_missions(st, tx, b.battle_input, sum(c.total_damage for c in b.battle_input.character_results))
         if b is not None and b.battle_result_type == WIN:
             bi = b.battle_input
             is_event = '/event/' in path
@@ -9623,6 +9666,7 @@ def _guild_join_rows(st, tx, gid, g, now):
     for old in list(st.tables.get('shared_guild_member_list', {}).values()):
         tx.delete('shared_guild_member_list', old)
     tx.upsert('shared_guild_member_list', st.new_row('shared_guild_member_list', guild_id=gid, join_datetime=now, last_active_datetime=now))
+    _guild_days_mission(st, tx)
     _guild_push(st, tx, g)
 
 def guild_join_list_user(st, req, ctx):
@@ -10116,6 +10160,13 @@ def guild_battle_practice_start(st, req, ctx):
             print(f'guild battle: practice start for unknown fight {q.event_guild_ranking_battle_id}')
     return _resp(tx, 'post_pvt_event_guild_ranking_battle_practice_start', body)
 
+def _guild_damage_missions(st, tx, battle_input, damage):
+    """Camaraderie Earrings' "Total Damage Dealt" and "One-Hit Max. Damage in Guild Battle" name the main battle. Only
+    mock fights can be fought here, so those count."""
+    mission_event(st, tx, 'ProgressEventGuildRankingBattleMainTotalDamage', damage)
+    blow = max((c.max_blow_damage for c in battle_input.character_results), default=0)
+    mission_event(st, tx, 'ProgressAbsoluteEventGuildRankingBattleMainMaxBlowDamage', blow)
+
 def guild_battle_practice_end(st, req, ctx):
     q = req.post_pvt_event_guild_ranking_battle_practice_end
     raw = q.event_guild_ranking_battle_id
@@ -10138,6 +10189,7 @@ def guild_battle_practice_end(st, req, ctx):
                 s.after_user_characters.add().CopyFrom(c)
             mission_event(st, tx, 'ProgressEventGuildRankingBattlePracticeChallenge', 1, row[1])
             mission_event(st, tx, 'ProgressAbsoluteEventGuildRankingBattleAnySingleBattleTotalDamage', damage, row[1])
+            _guild_damage_missions(st, tx, q.battle_input, damage)
             if damage > 0:
                 ub = st.get('user_event_guild_ranking_battle_list', bid) or st.new_row('user_event_guild_ranking_battle_list', event_guild_ranking_battle_id=bid)
                 if damage > ub.practice_battle_best_total_score:
