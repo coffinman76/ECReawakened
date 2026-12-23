@@ -518,6 +518,10 @@ def user_title(st, req, ctx):
     except Exception as e:
         print(f'title recount failed for {st.user_id}: {e!r}')
     try:
+        _weapon_release_heal(st)
+    except Exception as e:
+        print(f'weapon release heal failed for {st.user_id}: {e!r}')
+    try:
         _gear_owned_heal(st)
     except Exception as e:
         print(f'gear exchange heal failed for {st.user_id}: {e!r}')
@@ -4147,8 +4151,12 @@ def recovery_stone(st, req, ctx):
 def _weapon_row(wid):
     return mdx('m_weapon', 0).get((wid,))
 
+def _release_top(group):
+    """A weapon release group's last limit break (m_weapon_release_setting col 1): its row says only the level cap."""
+    return max((r[1] for r in md('m_weapon_release_setting') if r[0] == group), default=0)
+
 def _level_exp_cap(mw, release_count):
-    rel = mdx('m_weapon_release_setting', 0, 1).get((mw[12], release_count))
+    rel = mdx('m_weapon_release_setting', 0, 1).get((mw[12], min(release_count, _release_top(mw[12]))))
     lvl = rel[2] if rel else 20
     lv = mdx('m_weapon_level', 0, 1).get((mw[3], lvl))
     return lv[2] if lv else 10 ** 9
@@ -4182,7 +4190,9 @@ def _enhance(st, tx, w, mw, items, unused=None):
 
 def _release(st, tx, w, mw):
     rel = mdx('m_weapon_release_setting', 0, 1).get((mw[12], w.release_count))
-    if not rel:
+    # The last row (level 140) breaks to nothing. A release there went to 13, which has no row: the enhance after it
+    # capped the weapon at level 20, losing its exp, and the game froze on any party that held it (OZA, 12-23).
+    if not rel or w.release_count >= _release_top(mw[12]):
         return 0
     if rel[3]:
         _consume_ingredients(st, tx, rel[3])
@@ -8042,6 +8052,24 @@ def _gear_mark_owned(st, tx, costume_ids):
             tx.upsert('user_shop_item_list', us)
             n += 1
     return n
+
+def _weapon_release_heal(st):
+    """A weapon released past its last limit break (see _release) goes back to it. Its exp was cut to level 20's; the
+    game asks for the level cap before each release, so it had at least the exp of the cap below, which it gets back."""
+    fixed = []
+    for w in list(st.tables['user_weapon_list'].values()):
+        mw = _weapon_row(w.weapon_id)
+        top = _release_top(mw[12]) if mw else 0
+        if not top or w.release_count <= top:
+            continue
+        w.release_count = top
+        w.exp = max(w.exp, _level_exp_cap(mw, top - 1))
+        fixed.append(w)
+    if fixed:
+        with st.transaction('weapon release heal') as tx:
+            for w in fixed:
+                tx.upsert('user_weapon_list', w)
+        print(f'weapon release heal: {st.user_id}: {[w.weapon_id for w in fixed]} back to their last limit break')
 
 def _gear_owned_heal(st):
     """Costumes owned before their Gear Exchange row existed (or granted by a path that skips grant_reward)."""

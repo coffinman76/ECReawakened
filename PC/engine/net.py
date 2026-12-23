@@ -258,6 +258,33 @@ class Saves:
 
     def exists(self, uid): return os.path.isfile(os.path.join(self.root, str(uid), "info.json"))
 
+    # The account each game id last had its title screen from (served.json). The game keeps its own copy of where it
+    # was (Story, unfinished battles, features opened) and signs in with the id it remembers, while ECR swaps in the
+    # account picked here. After a switch, a new account or a removal, that copy belongs to another account: a new
+    # account after one that had played Chapter 1 showed a Story screen with nothing to tap (Android, 2026-12-22).
+    # So the next sign-in says is_device_change, and the game's title screen rebuilds its copy from this account
+    # (TitleSceneBehaviour SetLocalSaveParameterAsync), as when an account moves to another phone.
+    def _served_file(self): return os.path.join(self.root, "served.json")
+
+    def _served(self):
+        try:
+            with open(self._served_file(), encoding="utf-8") as f: served = json.loads(f.read())
+            return served if isinstance(served, dict) else {}
+        except (OSError, ValueError): return {}
+
+    def changed_since_title(self, game_uid, uid):
+        """True unless this game id last had its title screen from this account (also when nothing is noted yet)."""
+        return self._served().get(str(game_uid)) != str(uid)
+
+    def note_title(self, game_uid, uid):
+        with self.lock:
+            served = self._served()
+            if served.get(str(game_uid)) == str(uid): return
+            served[str(game_uid)] = str(uid)
+            tmp = self._served_file() + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f: f.write(json.dumps(served))
+            os.replace(tmp, self._served_file())
+
     def listing(self):
         out = []
         for d in sorted(os.listdir(self.root)):
@@ -536,6 +563,12 @@ class Handler(BaseHTTPRequestHandler):
                 "Square Enix account transfer is unavailable offline. Import an account export through EC Reawakened."
             ).SerializeToString(), uid, status=400)
         public = self.data.responses.public(path)
+        if public is not None and path == "/api/auth/session" and game_uid and uid:
+            try:
+                if self.saves.changed_since_title(game_uid, uid):
+                    public.post_auth_session.is_device_change = True
+                    log.info("sign-in: the game last had another account's title screen; it rebuilds its own copy")
+            except Exception as e: log.error("sign-in: account change not checked (%r)", e)
         if public is not None:
             self._note("GENERATED")
             return self._reply(path, public.SerializeToString(), uid)
@@ -560,6 +593,9 @@ class Handler(BaseHTTPRequestHandler):
         if out is None:
             self._note("UNSUPPORTED"); self._gap("UNSUPPORTED")
             return self._reply(path, responses.error("This request is not implemented by the local server.").SerializeToString(), uid, status=400)
+        if path == "/api/pvt/user/title" and out is not None and game_uid:
+            try: self.saves.note_title(game_uid, uid)
+            except Exception as e: log.error("sign-in: title account not noted (%r)", e)
         if swap and out: out = self._swap(out, swap[1], swap[0])
         return self._reply(path, out, uid)
 
